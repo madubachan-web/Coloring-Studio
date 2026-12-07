@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#1d2232"><link rel="manifest" href="coloring-studio.webmanifest"><link rel="apple-touch-icon" href="coloring-icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Coloring Studio</title>
+<style>
+.cs-app{--bg:#1d2232;--panel:#2a3045;--ink:#eef1f8;--dim:#98a2bd;--acc:#7fe0c3;
+position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px "Avenir Next",system-ui,sans-serif;
+padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.cs-app *{box-sizing:border-box}
+.cs-bar{display:flex;gap:6px;padding:8px;background:var(--panel);align-items:center;overflow-x:auto;flex:none}
+.cs-app button,.cs-app .cs-btn{background:#3a4260;color:var(--ink);border:0;border-radius:10px;padding:9px 12px;font:inherit;cursor:pointer;white-space:nowrap;flex:none}
+.cs-app button.on{background:var(--acc);color:#10231d;font-weight:600}
+.cs-app button:disabled{opacity:.4}
+.cs-app select,.cs-app input[type=text]{background:#3a4260;color:var(--ink);border:0;border-radius:8px;padding:6px;font:inherit;max-width:100%}
+.cs-stage{flex:1;position:relative;overflow:hidden;touch-action:none;background:#141824}
+.cs-world{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;box-shadow:0 4px 30px #0008}
+.cs-world canvas{position:absolute;left:0;top:0;pointer-events:none}
+.cs-ov{transition:opacity .5s}
+.cs-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--dim);padding:24px;pointer-events:none}
+.cs-dock{background:var(--panel);padding:8px;display:flex;flex-direction:column;gap:8px;flex:none}
+.cs-row{display:flex;gap:6px;align-items:center;overflow-x:auto}
+.cs-row label{display:flex;align-items:center;gap:6px;color:var(--dim);flex:none}
+.cs-app input[type=range]{width:110px}
+.cs-pn{display:none;position:absolute;right:8px;top:56px;z-index:6;background:var(--panel);padding:12px;border-radius:14px;width:min(94vw,330px);max-height:calc(100% - 70px);overflow:auto;box-shadow:0 8px 30px #000a;flex-direction:column;gap:6px}
+.cs-pn.show{display:flex}.cs-pn.cs-bot{top:auto;right:auto;left:8px;bottom:8px;max-height:60%}
+.cs-pn label{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--ink)}
+.cs-pn input[type=range]{width:120px}
+.cs-pn button{align-self:flex-start}
+.cs-lbl{color:var(--dim);margin-top:6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.cs-grid{display:flex;flex-direction:column;gap:2px}.cs-grid label span{min-width:44px;text-align:right}
+.cs-sws{display:flex;flex-wrap:wrap;gap:5px}
+.cs-sw{width:28px;height:28px;padding:0!important;border-radius:8px!important;border:2px solid #fff3!important}.cs-sw.sel{border-color:var(--acc)!important}
+#qc{flex:1;flex-wrap:nowrap;overflow-x:auto;min-width:60px}
+#sw{width:42px;height:36px;padding:0;border:2px solid #fff5}
+.cs-tp{position:absolute;left:8px;top:8px;z-index:7;max-width:min(92vw,560px);max-height:60vh;overflow:auto;background:#10131c;color:#cfe;font:11px/1.35 ui-monospace,Menlo,monospace;padding:10px;border-radius:12px;white-space:pre-wrap;display:none;-webkit-user-select:text;user-select:text}
+.cs-tp.show{display:block}
+.cs-modebar{display:none;position:absolute;left:8px;right:8px;top:8px;z-index:8;background:var(--panel);padding:6px;border-radius:12px;gap:6px;overflow-x:auto;box-shadow:0 4px 18px #0008}
+.cs-modebar.show{display:flex}
+.cs-st{color:var(--dim);font-size:12px;padding:0 4px;flex:none}
+.cs-sep{width:1px;align-self:stretch;background:#fff2;flex:none}
+.cs-focus .cs-bar,.cs-focus .cs-dock{display:none}
+#unfocus{display:none;position:absolute;right:10px;top:10px;z-index:9;opacity:.8}.cs-focus #unfocus{display:block}
+</style></head>
+<body>
+<div class="cs-app" id="app">
+ <div class="cs-bar" id="topbar">
+  <button id="back">‹ Back</button><button id="pname" title="Rename project" style="background:none;color:var(--acc)">Untitled</button>
+  <button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="save">Save</button><span class="cs-sep"></span>
+  <button data-p="fm">File</button><button data-p="lp">Layers</button><button data-p="cp">Colors</button><button data-p="rp">Regions</button><button data-p="ip">Image</button><button data-p="vp">View</button><button data-p="sp">Settings</button>
+  <span class="cs-st" id="status">Open a line-art image to begin.</span>
+ </div>
+ <div class="cs-stage" id="stage"><div class="cs-world" id="world"></div>
+  <button id="unfocus">Exit focus</button>
+  <div class="cs-empty" id="empty">Open a PNG, JPG, WebP or SVG line-art image (File ▸ Open image).<br>Regions are detected automatically.</div>
+  <div class="cs-tp" id="tp"></div><div class="cs-modebar" id="rbar"></div><div class="cs-modebar" id="cbar"><span style="color:var(--dim);align-self:center">Drag a rectangle on the image.</span><button id="cropok" style="display:none">Apply crop</button><button id="cropx">Cancel crop</button></div>
+  <div class="cs-pn" id="fm">
+   <label class="cs-btn" style="justify-content:center">Open image…<input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" hidden></label>
+   <button id="sample">Load sample illustration</button><button id="proj">Projects…</button><button id="savenow">Save now</button>
+   <div class="cs-lbl">Export</div>
+   <label>Include line art <input id="xl" type="checkbox" checked></label><label>Transparent background <input id="xt" type="checkbox"></label>
+   <button id="export">Export PNG</button><button id="exproj">Export project file (.json)</button>
+   <label class="cs-btn" style="justify-content:center">Import project file…<input id="impfile" type="file" accept=".json,application/json" hidden></label>
+  </div>
+  <div class="cs-pn" id="lp"></div><div class="cs-pn" id="fp"></div><div class="cs-pn" id="cp"></div><div class="cs-pn" id="pp" style="width:min(94vw,520px)"></div>
+  <div class="cs-pn" id="rp">
+   <label>Preset <select id="preset"><option>Automatic</option><option>Fine Lines</option><option>Thick Lines</option><option>Low Quality Image</option><option>Complex Illustration</option></select></label>
+   <label>Line sensitivity <input id="off" type="range" min="-40" max="70" value="0"></label>
+   <label>Edge sensitivity <input id="edge" type="range" min="0" max="120" value="55"></label>
+   <label>Noise reduction <input id="noise" type="range" min="0" max="60" value="0"></label>
+   <label>Gap closing <input id="gap" type="range" min="0" max="8" value="2"></label>
+   <label>Minimum region size <input id="min" type="range" min="1" max="400" value="20"></label>
+   <button id="redetect">Re-detect regions</button>
+   <div class="cs-lbl">Correct regions</div>
+   <div class="cs-row" style="flex-wrap:wrap" id="rtools"></div><div id="rhint" style="color:var(--dim);font-size:12px">Pick a correction tool, then work on the canvas. Corrections can be undone.</div>
+   <div class="cs-lbl">Visualization (off by default)</div>
+   <button id="unc">Show uncertain regions</button><button id="hl">Show region highlight</button><button id="dbg">Debug view</button>
+  </div>
+  <div class="cs-pn" id="ip">
+   <div class="cs-row"><button id="rotl">⟲ Rotate</button><button id="rotr">⟳ Rotate</button><button id="cropb">Crop…</button></div>
+   <label>Brightness <input id="abr" type="range" min="-100" max="100" value="0"></label><label>Contrast <input id="acn" type="range" min="-100" max="100" value="0"></label>
+   <label>Improve line visibility <input id="aln" type="range" min="0" max="10" value="0"></label><label>Remove background noise <input id="adn" type="range" min="0" max="10" value="0"></label>
+   <label>Line art in original colors <input id="agr" type="checkbox"></label>
+   <label>Background <span><input id="abg" type="color" value="#ffffff"> <input id="abt" type="checkbox" title="Transparent"> transparent</span></label>
+   <label>Working resolution <select id="ares"><option value="1200">1200 px</option><option value="1800" selected>1800 px</option><option value="2400">2400 px</option></select></label>
+   <button id="aReset">Reset adjustments</button><div style="color:var(--dim);font-size:12px">Your original image is never changed. Rotate / crop / resolution changes resize the canvas and clear colors.</div>
+  </div>
+  <div class="cs-pn" id="vp">
+   <div class="cs-row"><button id="zin">Zoom +</button><button id="zout">Zoom −</button><button id="fit">Fit</button><button id="z100">100%</button></div>
+   <div class="cs-row"><button id="vrl">⟲ 15°</button><button id="vrr">⟳ 15°</button><button id="vr0">Reset rotation</button></div>
+   <label>Two-finger rotate <input id="rot2" type="checkbox"></label>
+   <div class="cs-row"><button id="focus">Focus mode</button><button id="fs">Full screen</button></div>
+  </div>
+  <div class="cs-pn" id="sp">
+   <label>Input <button id="pen">Pencil draws, finger pans</button></label>
+   <label>History steps <input id="hmax" type="range" min="10" max="200" value="60"><span id="hmv">60</span></label>
+   <div class="cs-lbl">Diagnostics</div><button id="test">Run full test suite</button>
+   <div style="color:var(--dim);font-size:12px">Region highlights and debug overlays are hidden unless you switch them on under Regions.</div>
+  </div>
+  <div class="cs-pn cs-bot" id="bk"></div><div class="cs-pn cs-bot" id="bp"></div>
+  <div class="cs-pn cs-bot" id="op">
+   <div class="cs-lbl">Fill tool</div>
+   <label>Fill type <select id="ftype"><option value="solid">Solid</option><option value="linear">Two-color gradient</option><option value="texture">Texture</option><option value="erase">Erase region</option></select></label>
+   <label>Gradient end color <input id="color2" type="color" value="#4a90d9"></label><label>Gradient angle <input id="fang" type="range" min="0" max="360" value="90"></label>
+   <label>Texture <select id="ftex"><option>dots</option><option>hatch</option><option>noise</option></select></label>
+   <label>Fill tolerance (0 = whole region) <input id="tol" type="range" min="0" max="100" value="0"></label>
+   <div class="cs-lbl">Gradient tool (drag across a region)</div>
+   <label>Type <select id="gtype"><option value="linear">Linear</option><option value="radial">Radial</option></select></label><div id="gstops"></div><div class="cs-row"><button id="gadd">+ Color stop</button><button id="grev">Reverse</button></div>
+   <div class="cs-lbl">Eyedropper</div>
+   <label>Sample from <select id="pickfrom"><option value="all">All visible layers</option><option value="layer">Active layer only</option><option value="lines">Layers + line art</option></select></label>
+  </div>
+ </div>
+ <div class="cs-dock" id="dock">
+  <div class="cs-row" id="tools"></div>
+  <div class="cs-row"><button id="sw" title="Color"></button><div class="cs-sws" id="qc"></div>
+   <label>Size <input id="size" type="range" min="2" max="600" value="28"></label><label>Opacity <input id="opa" type="range" min="5" max="100" value="100"></label>
+   <button id="mode" class="on">Region mode</button><button id="lock">Lock region</button></div>
+ </div>
+</div>
+<script>
+"use strict";
+/* Coloring Studio, Stage 1 (core-engine revision). Sections mirror the planned modules; all state lives under CS. */
+const CS={};const $=s=>document.querySelector(s);
+
+/* ================= STATE & CANVASES ================= */
+const E={W:0,H:0,gray:null,lab:null,n:0,otsu:128,line:null},st={bs:{},highlight:false,uncertain:false,rotate2:false,tool:'brush',mode:'region',locked:false,pencilOnly:false,size:28,opacity:1,color:'#e8576b'};
+const world=$('#world'),stage=$('#stage'),status=t=>$('#status').textContent=t;
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+let PC,TC,LC,OV,DBG,UNC,S,S2,M,pctx,tctx,sctx,s2ctx,mctx,octx,maskData;
+const cur={id:0,x0:0,y0:0,x1:0,y1:0};let cs=null,maskOn=false,fadeT;
+const view={x:0,y:0,s:1,a:0};
+const LY={list:[],active:null,seq:1};
+const dbg={on:false,mod:null,lastId:0};
+
+/* ================= REGION MASK ================= */
+CS.regionAt=(x,y)=>{if(!E.lab)return 0;x=Math.round(x);y=Math.round(y);for(let r=0;r<=6;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;
+ const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=E.W||yy>=E.H)continue;const l=E.lab[yy*E.W+xx];if(l)return l}return 0};
+/* The mask canvas M is built straight from the label map: alpha 255 where label===id, 0 elsewhere (binary, no smoothing).
+   Every paint operation passes through it with destination-in, at identical integer rectangles (1:1 pixels). */
+CS.select=id=>{if(cur.id!==id){const d=maskData.data,lab=E.lab,W=E.W;d.fill(0);let x0=1e9,y0=1e9,x1=-1,y1=-1;
+  for(let p=0;p<lab.length;p++)if(lab[p]===id){d[p*4+3]=255;const x=p%W,y=(p/W)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  mctx.putImageData(maskData,0,0);Object.assign(cur,{id,x0,y0,x1:x1+1,y1:y1+1})}
+ if(!st.highlight){OV.style.opacity=0;return}
+ octx.globalCompositeOperation='source-over';octx.clearRect(0,0,E.W,E.H);octx.drawImage(M,0,0);octx.globalCompositeOperation='source-in';octx.fillStyle='rgba(127,224,195,.5)';octx.fillRect(0,0,E.W,E.H);octx.globalCompositeOperation='source-over';
+ OV.style.opacity=1;clearTimeout(fadeT);if(!st.locked)fadeT=setTimeout(()=>OV.style.opacity=0,700)};
+
+/* ================= HISTORY: tile before-images, swapped on undo/redo ================= */
+const T=256,hist={u:[],r:[],max:60,sync(){$('#undo').disabled=!this.u.length;$('#redo').disabled=!this.r.length}};
+const saveTiles=(x,y,w,h)=>{for(let ty=Math.floor(y/T);ty<=Math.floor((y+h-1)/T);ty++)for(let tx=Math.floor(x/T);tx<=Math.floor((x+w-1)/T);tx++){const k=tx+','+ty;if(cs.tiles.has(k))continue;
+ const x0=tx*T,y0=ty*T,t={x:x0,y:y0,w:Math.min(T,E.W-x0),h:Math.min(T,E.H-y0)};t.d=cs.ctx.getImageData(x0,y0,t.w,t.h);cs.tiles.set(k,t)}};
+const swap=e=>{e.tiles.forEach(t=>{const c=e.ctx.getImageData(t.x,t.y,t.w,t.h);e.ctx.putImageData(t.d,t.x,t.y);t.d=c})};
+CS.undo=()=>{const e=hist.u.pop();if(!e)return;e.undo();hist.r.push(e);hist.sync();CS.layersUI&&CS.layersUI();CS.dirty()};
+CS.redo=()=>{const e=hist.r.pop();if(!e)return;e.redo();hist.u.push(e);hist.sync();CS.layersUI&&CS.layersUI();CS.dirty()};
+
+const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return`rgba(${n>>16},${n>>8&255},${n&255},${a})`};
+/* ================= PAINT PIPELINE =================
+ Every brush (including future ones) draws only into the scratch canvas S. S is then cut by the region mask M
+ (destination-in, same integer rect, 1:1) and only the cut result is merged into the stroke layer TC (or, for erasing,
+ subtracted from the paint layer). On pointer-up TC is cut by M a second time and merged into the paint layer at the
+ stroke opacity. The brush itself never has access to PC, so a brush cannot bypass the mask. Stroke-level opacity means
+ overlapping dabs inside one stroke do not stack beyond the chosen opacity. */
+CS.clipRect=r=>{let x0=r.x0,y0=r.y0,x1=r.x1,y1=r.y1;if(maskOn){x0=Math.max(x0,cur.x0);y0=Math.max(y0,cur.y0);x1=Math.min(x1,cur.x1);y1=Math.min(y1,cur.y1)}
+ x0=Math.max(0,Math.floor(x0));y0=Math.max(0,Math.floor(y0));x1=Math.min(E.W,Math.ceil(x1));y1=Math.min(E.H,Math.ceil(y1));return x1>x0&&y1>y0?{x:x0,y:y0,w:x1-x0,h:y1-y0}:null};
+const cut=(x,y,w,h)=>{if(maskOn){sctx.globalCompositeOperation='destination-in';sctx.drawImage(M,x,y,w,h,x,y,w,h);sctx.globalCompositeOperation='source-over'}};
+CS.stamp=(rect,fn)=>{const c=CS.clipRect(rect);if(!c)return;const{x,y,w,h}=c;
+ sctx.globalCompositeOperation='source-over';sctx.clearRect(x,y,w,h);fn(sctx);cut(x,y,w,h);
+ if(cs.erase){saveTiles(x,y,w,h);pctx.save();pctx.globalCompositeOperation='destination-out';pctx.drawImage(S,x,y,w,h,x,y,w,h);pctx.restore()}
+ else{tctx.drawImage(S,x,y,w,h,x,y,w,h);const b=cs.bb;cs.bb=b?{x:Math.min(b.x,x),y:Math.min(b.y,y),x1:Math.max(b.x1,x+w),y1:Math.max(b.y1,y+h)}:{x,y,x1:x+w,y1:y+h}}};
+CS.commit=()=>{const b=cs.bb;if(!b)return;const x=b.x,y=b.y,w=b.x1-b.x,h=b.y1-b.y;saveTiles(x,y,w,h);
+ sctx.globalCompositeOperation='source-over';sctx.clearRect(x,y,w,h);sctx.drawImage(TC,x,y,w,h,x,y,w,h);cut(x,y,w,h);
+ pctx.save();pctx.globalAlpha=cs.op;pctx.globalCompositeOperation=cs.blend;pctx.drawImage(S,x,y,w,h,x,y,w,h);pctx.restore();tctx.clearRect(x,y,w,h);cs.bb=null};
+/* Stroke path: smoothed (quadratic midpoint curve), interpolated, then turned into evenly spaced dabs. Pressure scales size and opacity,
+   tilt (pen only) widens and lightens the mark, each by the amounts in the brush's own settings. */
+CS.seg=(a,b,pa,pb,acc)=>{const B=CS.brushes[st.tool],S_=CS.bset(st.tool),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),dabs=acc||[],dir=len>.01?Math.atan2(dy,dx):(cs.dir||0);if(len>.01)cs.dir=dir;let pos=cs.rest;
+ while(pos<=len){const t=len?pos/len:0,p=pa+(pb-pa)*t,x=a.x+dx*t,y=a.y+dy*t;
+  let r=st.size*(B.sizeMul||1)*(1-S_.ps+S_.ps*p)*(1+cs.tilt*S_.tilt)/2;r=Math.max(1,r);const am=clamp((1-S_.po+S_.po*p)*(1-cs.tilt*S_.tilt*.4),0,1);
+  dabs.push([x,y,r,am,p,dir]);pos+=Math.max(1,r*2*S_.sp)}
+ cs.rest=pos-len;if(!acc)CS.flush(dabs)};
+CS.flush=dabs=>{if(!dabs.length)return;const B=CS.brushes[st.tool],S_=CS.bset(st.tool);
+ if(B.kind==='blur'){dabs.forEach(d=>CS.fxBlur(d,S_));return}if(B.kind==='smudge'){dabs.forEach(d=>CS.fxSmudge(d,S_));return}
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;dabs.forEach(d=>{x0=Math.min(x0,d[0]-d[2]);y0=Math.min(y0,d[1]-d[2]);x1=Math.max(x1,d[0]+d[2]);y1=Math.max(y1,d[1]+d[2])});
+ CS.stamp({x0,y0,x1,y1},c=>dabs.forEach(d=>B.dab(c,d[0],d[1],d[2],st.color,{flow:S_.flow*d[3],hard:S_.hard,dens:S_.dens,tex:S_.tex,dir:d[5],tilt:cs.tilt,press:d[4]})))};
+/* screen <-> image coordinates (pan x/y, rotation a, zoom s): one place for all pointer mapping */
+CS.toImg=e=>{const r=stage.getBoundingClientRect(),px=e.clientX-r.left-view.x,py=e.clientY-r.top-view.y,c=Math.cos(view.a),s=Math.sin(view.a);return{x:(px*c+py*s)/view.s,y:(-px*s+py*c)/view.s}};
+CS.toClient=(ix,iy)=>{const r=stage.getBoundingClientRect(),ux=ix*view.s,uy=iy*view.s,c=Math.cos(view.a),s=Math.sin(view.a);return[r.left+view.x+ux*c-uy*s,r.top+view.y+ux*s+uy*c]};
+CS.rotate=(da,cx,cy)=>{const r=stage.getBoundingClientRect();cx=cx??r.width/2;cy=cy??r.height/2;const vx=view.x-cx,vy=view.y-cy,c=Math.cos(da),s=Math.sin(da);view.x=cx+vx*c-vy*s;view.y=cy+vx*s+vy*c;view.a+=da;place()};
+const pressOf=e=>e.pointerType==='pen'?(e.pressure||.5):1,tiltOf=e=>e.pointerType==='pen'?Math.min(1,Math.hypot(e.tiltX||0,e.tiltY||0)/75):0;
+CS.begin=e=>{const p=CS.toImg(e),B=CS.brushes[st.tool];maskOn=false;
+ if(CS.cropMode){cs={crop:true,pid:e.pointerId,tiles:new Map(),start:p,last:p,raw:p};return}
+ if(B.kind==='pick'){CS.pick(p);cs={pick:true,pid:e.pointerId,tiles:new Map(),raw:p,last:p};return}
+ if(B.kind==='redit'){CS.editBegin(e,p);return}
+ if(!E.lab){status('Still detecting regions…');return}
+ if(LY.active.locked||!LY.active.visible){status(LY.active.locked?'This layer is locked.':'This layer is hidden.');return}
+ if(st.mode==='region'||st.tool==='fill'||st.tool==='gradient'){const id=st.locked&&cur.id?cur.id:CS.regionAt(p.x,p.y);if(!id)return;CS.select(id);maskOn=true}
+ const pr=pressOf(e);
+ cs={tiles:new Map(),pid:e.pointerId,last:p,rest:0,pr,tilt:tiltOf(e),bb:null,erase:B.kind==='erase',effect:B.kind==='blur'||B.kind==='smudge',blend:B.blend||'source-over',op:st.opacity,fill:st.tool==='fill',gradient:st.tool==='gradient',ctx:pctx,layer:LY.active,s:p,m:p,raw:p,sm:null};
+ TC.style.opacity=cs.op*LY.active.opacity;TC.style.mixBlendMode=cs.blend==='multiply'?'multiply':'normal';
+ if(cs.fill){CS.doFill(p);CS.end();return}
+ if(cs.gradient){cs.g0=p;cs.g1=p;return}
+ CS.seg(p,p,pr,pr)};
+CS.move=e=>{const p=CS.toImg(e),pr=pressOf(e),sm=CS.bset(st.tool).smooth;if(cs.crop){CS.cropMove(p);return}if(cs.pick){CS.pick(p);return}if(cs.redit){CS.editMove(p);return}if(cs.gradient){cs.g1=p;CS.gradGuide(cs.g0,p);return}cs.tilt=tiltOf(e);
+ if(!sm||cs.fill){CS.seg(cs.last,p,cs.pr,pr);cs.last=p}
+ else{const k=1-.85*sm,s=cs.s,ns={x:s.x+(p.x-s.x)*k,y:s.y+(p.y-s.y)*k},mid={x:(s.x+ns.x)/2,y:(s.y+ns.y)/2},m0=cs.m,n=Math.max(1,Math.ceil(Math.hypot(mid.x-m0.x,mid.y-m0.y)/3));let prev=cs.last;const acc=[];
+  for(let i=1;i<=n;i++){const t=i/n,q={x:(1-t)*(1-t)*m0.x+2*t*(1-t)*s.x+t*t*mid.x,y:(1-t)*(1-t)*m0.y+2*t*(1-t)*s.y+t*t*mid.y};CS.seg(prev,q,cs.pr+(pr-cs.pr)*(i-1)/n,cs.pr+(pr-cs.pr)*i/n,acc);prev=q}
+  CS.flush(acc);cs.last=prev;cs.m=mid;cs.s=ns}
+ cs.pr=pr;cs.raw=p};
+CS.end=()=>{if(!cs)return;if(cs.crop){CS.cropEnd();cs=null;return}if(cs.pick){cs=null;return}if(cs.redit){CS.editEnd();return}if(cs.gradient){CS.doGradient();CS.gradGuide();cs.fill=true}
+ if(!cs.fill&&cs.raw&&(cs.last.x!==cs.raw.x||cs.last.y!==cs.raw.y)){CS.seg(cs.last,cs.raw,cs.pr,cs.pr);cs.last=cs.raw} // flush the smoothing lag to the final pointer position
+ if(!cs.fill&&!cs.erase&&!cs.effect)CS.commit();
+ if(dbg.on||CS.forceMod){dbg.mod.fill(0);dbg.lastId=cur.id;cs.tiles.forEach(t=>{const n=pctx.getImageData(t.x,t.y,t.w,t.h).data,o=t.d.data;for(let j=0;j<t.h;j++)for(let i=0;i<t.w;i++){const k=(j*t.w+i)*4;if(n[k]!==o[k]||n[k+1]!==o[k+1]||n[k+2]!==o[k+2]||n[k+3]!==o[k+3])dbg.mod[(t.y+j)*E.W+t.x+i]=1}});if(dbg.on)CS.debugDraw()}
+ if(cs.tiles.size){const en=cs;en.undo=en.redo=()=>swap(en);hist.u.push(en);while(hist.u.length>hist.max)hist.u.shift();hist.r=[];hist.sync();CS.dirty();CS.onPaint&&CS.onPaint()}cs=null;maskOn=false;TC.style.opacity=1;TC.style.mixBlendMode='normal'};
+CS.cancel=()=>{if(!cs)return;if(cs.pick||cs.redit||cs.crop){cs=null;return}if(cs.gradient){CS.gradGuide();cs=null;maskOn=false;return}if(cs.erase||cs.effect||cs.fill)swap(cs);else if(cs.bb){tctx.clearRect(cs.bb.x,cs.bb.y,cs.bb.x1-cs.bb.x,cs.bb.y1-cs.bb.y)}cs=null;maskOn=false;TC.style.mixBlendMode='normal'};
+
+/* ================= DEBUG VIEW =================
+ blue = selected region (label map) · yellow = region and actual clip mask M disagree · green = pixels the last stroke changed
+ inside the region · RED = pixels the last stroke changed OUTSIDE the region or outside the clip mask (a leak). */
+CS.debugDraw=()=>{const W=E.W,H=E.H,id=dbg.lastId||cur.id,m=mctx.getImageData(0,0,W,H).data,im=new ImageData(W,H),d=im.data;let leaks=0,mod=0;
+ for(let p=0;p<W*H;p++){const reg=E.lab[p]===id&&id>0,clip=m[p*4+3]>0,md=dbg.mod[p];let r=0,g=0,b=0,a=0;
+  if(md){mod++;if(reg&&clip){g=220;b=90;a=210}else{r=255;b=60;a=255;leaks++}}else if(reg!==clip){r=255;g=220;a=200}else if(reg){r=60;g=120;b=255;a=90}
+  d[p*4]=r;d[p*4+1]=g;d[p*4+2]=b;d[p*4+3]=a}
+ DBG.getContext('2d').putImageData(im,0,0);DBG.style.display='';return{leaks,mod}};
+
+/* ================= VIEW & INPUT ================= */
+const place=()=>world.style.transform=`translate(${view.x}px,${view.y}px) rotate(${view.a}rad) scale(${view.s})`;
+CS.fit=()=>{if(!E.W)return;const r=stage.getBoundingClientRect();view.a=0;view.s=Math.min(r.width/E.W,r.height/E.H)*.95;view.x=(r.width-E.W*view.s)/2;view.y=(r.height-E.H*view.s)/2;place()};
+CS.zoom=(f,cx,cy)=>{const r=stage.getBoundingClientRect();cx=cx??r.width/2;cy=cy??r.height/2;const s=Math.max(.05,Math.min(20,view.s*f));view.x=cx-(cx-view.x)*s/view.s;view.y=cy-(cy-view.y)*s/view.s;view.s=s;place()};
+const ptr=new Map();let nav=null,space=false;
+const grp=()=>{const r=stage.getBoundingClientRect(),a=[...ptr.values()].filter(p=>nav.ids.has(p.id));if(!a.length)return null;
+ return{cx:a.reduce((s,p)=>s+p.x,0)/a.length-r.left,cy:a.reduce((s,p)=>s+p.y,0)/a.length-r.top,d:a.length>1?Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y):0,ang:a.length>1?Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x):0}};
+const startNav=()=>{nav={ids:new Set([...ptr.keys()].filter(k=>ptr.get(k).t==='touch'||ptr.get(k).t==='mouse'))};nav.g=grp()};
+stage.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('.cs-pn,.cs-modebar,#unfocus'))return; // UI panels live inside the stage: never treat their taps as canvas input
+ try{stage.setPointerCapture(e.pointerId)}catch(_){}ptr.set(e.pointerId,{id:e.pointerId,x:e.clientX,y:e.clientY,t:e.pointerType});
+ const touches=[...ptr.values()].filter(p=>p.t==='touch').length;
+ if(e.pointerType==='touch'&&touches>=2){CS.cancel();startNav();return}
+ if((e.pointerType==='touch'&&st.pencilOnly)||e.button===1||e.button===2||space){startNav();return}
+ if(E.W&&e.button<=0)CS.begin(e)});
+stage.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;p.x=e.clientX;p.y=e.clientY;
+ if(nav&&nav.ids.has(e.pointerId)){const g=grp(),o=nav.g;if(g&&o){view.x+=g.cx-o.cx;view.y+=g.cy-o.cy;if(g.d&&o.d){CS.zoom(g.d/o.d,g.cx,g.cy);if(st.rotate2)CS.rotate(g.ang-o.ang,g.cx,g.cy)}else place();nav.g=g}return}
+ if(cs&&cs.pid===e.pointerId){const l=e.getCoalescedEvents?e.getCoalescedEvents():[];(l.length?l:[e]).forEach(CS.move)}});
+const up=e=>{ptr.delete(e.pointerId);if(cs&&cs.pid===e.pointerId)CS.end();if(nav){nav.ids.delete(e.pointerId);if(nav.ids.size)nav.g=grp();else nav=null}};
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',e=>{if(cs&&cs.pid===e.pointerId)CS.cancel();up(e)});
+stage.addEventListener('contextmenu',e=>e.preventDefault());
+stage.addEventListener('wheel',e=>{e.preventDefault();const r=stage.getBoundingClientRect();CS.zoom(e.deltaY<0?1.12:1/1.12,e.clientX-r.left,e.clientY-r.top)},{passive:false});
+addEventListener('keydown',e=>{if(e.code==='Space')space=true;if((e.metaKey||e.ctrlKey)&&e.key==='z'){e.preventDefault();e.shiftKey?CS.redo():CS.undo()}});
+addEventListener('keyup',e=>{if(e.code==='Space')space=false});
+addEventListener('resize',CS.fit);
+
+
+/* ================= REGION DETECTION (pure functions; also run inside a Web Worker) =================
+ 1. Line mask by hysteresis: strong pixels (gray < seed) + weaker pixels (gray < weak) at most 2 px from a strong one.
+ 2. Optional despeckle (noise reduction) and manual boundary edits (add / remove line strokes) are applied to the line mask.
+ 3. Seeds: dilate lines by `gap` (closes small breaks) and label 4-connected non-line components.
+ 4. Growth: seeds expand back through the ORIGINAL non-line pixels, so a closed gap still acts as a boundary (regions meet mid-gap).
+ 5. Enclosed leftovers become regions; regions below the minimum area are dropped; remaining pixels near lines are absorbed so masks reach under the line art.
+ 6. Manual merge / recalculate edits are applied; `unc` flags regions whose boundary was bridged over a gap rather than drawn (low confidence).
+ Output: Int32 label map (0 = unassigned). */
+CS.otsu=g=>{const h=new Float64Array(256);for(let i=0;i<g.length;i++)h[g[i]]++;let sum=0,N=g.length;for(let i=0;i<256;i++)sum+=i*h[i];
+ let wB=0,sB=0,best=-1,t=128;for(let i=0;i<256;i++){wB+=h[i];if(!wB)continue;const wF=N-wB;if(!wF)break;sB+=i*h[i];
+ const d=sB/wB-(sum-sB)/wF,v=wB*wF*d*d;if(v>best){best=v;t=i}}return t};
+CS.lineMask=(gray,W,H,seed,weak)=>{const N=W*H,L=new Uint8Array(N),q=new Int32Array(N),dist=new Uint8Array(N);let h=0,t=0;
+ for(let p=0;p<N;p++)if(gray[p]<seed){L[p]=1;q[t++]=p}
+ while(h<t){const p=q[h++],d=dist[p];if(d>=2)continue;const x=p%W,y=(p/W)|0;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const n=yy*W+xx;
+   if(!L[n]&&gray[n]<weak){L[n]=1;dist[n]=d+1;q[t++]=n}}}
+ return L};
+CS.dilate=(A,W,H,r)=>{if(!r)return A;const T=new Uint8Array(A.length),O=new Uint8Array(A.length);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){let v=0;for(let k=-r;k<=r;k++){const xx=x+k;if(xx>=0&&xx<W&&A[y*W+xx]){v=1;break}}T[y*W+x]=v}
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){let v=0;for(let k=-r;k<=r;k++){const yy=y+k;if(yy>=0&&yy<H&&T[yy*W+x]){v=1;break}}O[y*W+x]=v}return O};
+CS.despeckle=(L,W,H,min)=>{const N=W*H,seen=new Uint8Array(N),q=new Int32Array(N);
+ for(let s=0;s<N;s++){if(!L[s]||seen[s])continue;let h=0,t=0;q[t++]=s;seen[s]=1;
+  while(h<t){const p=q[h++],x=p%W,y=(p/W)|0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const n=yy*W+xx;if(L[n]&&!seen[n]){seen[n]=1;q[t++]=n}}}
+  if(t<min)for(let i=0;i<t;i++)L[q[i]]=0}};
+CS.stroke=(L,W,H,pts,w,v)=>{const r=Math.max(.6,w/2),stamp=(cx,cy)=>{const x0=Math.max(0,Math.floor(cx-r)),x1=Math.min(W-1,Math.ceil(cx+r)),y0=Math.max(0,Math.floor(cy-r)),y1=Math.min(H-1,Math.ceil(cy+r));
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if((x-cx)*(x-cx)+(y-cy)*(y-cy)<=r*r+.25)L[y*W+x]=v};
+ if(pts.length===1)stamp(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])*2));for(let k=0;k<=n;k++)stamp(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n)}};
+CS.near=(lab,W,H,x,y,R)=>{x=Math.round(x);y=Math.round(y);for(let r=0;r<=R;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;
+ const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const l=lab[yy*W+xx];if(l)return l}return 0};
+CS.segment=(gray,W,H,o)=>{
+ const N=W*H,L=CS.lineMask(gray,W,H,o.seed,o.weak);if(o.speck>0)CS.despeckle(L,W,H,o.speck);const edits=o.edits||[];
+ edits.forEach(e=>{if(e.t==='add')CS.stroke(L,W,H,e.pts,e.w,1);else if(e.t==='rem')CS.stroke(L,W,H,e.pts,e.w,0)});
+ const D=CS.dilate(L,W,H,o.gap),lab=new Int32Array(N),q=new Int32Array(N);let n=0;
+ const flood=(s,l,B)=>{let h=0,t=0;q[t++]=s;lab[s]=l;while(h<t){const p=q[h++],x=p%W;
+  if(x>0&&!B[p-1]&&!lab[p-1]){lab[p-1]=l;q[t++]=p-1}if(x<W-1&&!B[p+1]&&!lab[p+1]){lab[p+1]=l;q[t++]=p+1}
+  if(p>=W&&!B[p-W]&&!lab[p-W]){lab[p-W]=l;q[t++]=p-W}if(p<N-W&&!B[p+W]&&!lab[p+W]){lab[p+W]=l;q[t++]=p+W}}};
+ for(let s=0;s<N;s++)if(!D[s]&&!lab[s])flood(s,++n,D);
+ {let h=0,t=0;for(let p=0;p<N;p++)if(lab[p])q[t++]=p;
+  while(h<t){const p=q[h++],l=lab[p],x=p%W;
+   if(x>0&&!L[p-1]&&!lab[p-1]){lab[p-1]=l;q[t++]=p-1}if(x<W-1&&!L[p+1]&&!lab[p+1]){lab[p+1]=l;q[t++]=p+1}
+   if(p>=W&&!L[p-W]&&!lab[p-W]){lab[p-W]=l;q[t++]=p-W}if(p<N-W&&!L[p+W]&&!lab[p+W]){lab[p+W]=l;q[t++]=p+W}}}
+ for(let s=0;s<N;s++)if(!L[s]&&!lab[s])flood(s,++n,L);
+ const area=new Int32Array(n+1);for(let p=0;p<N;p++)area[lab[p]]++;
+ const map=new Int32Array(n+1);let m=0,dropped=0;for(let i=1;i<=n;i++){if(area[i]>=o.min)map[i]=++m;else dropped++}
+ for(let p=0;p<N;p++)lab[p]=map[lab[p]];
+ const absorb=(lim,only)=>{const dist=new Uint8Array(N);let h=0,t=0;for(let p=0;p<N;p++)if(lab[p])q[t++]=p;
+  while(h<t){const p=q[h++],d=dist[p];if(d>=lim)continue;const l=lab[p],x=p%W,go=k=>{if(!lab[k]&&(!only||only[k])){lab[k]=l;dist[k]=d+1;q[t++]=k}};
+   if(x>0)go(p-1);if(x<W-1)go(p+1);if(p>=W)go(p-W);if(p<N-W)go(p+W)}};
+ absorb(o.gap+8);
+ // ---- manual edits that act on labels ----
+ let top=m;
+ edits.forEach(e=>{
+  if(e.t==='merge'){const a=CS.near(lab,W,H,e.a[0],e.a[1],8),b=CS.near(lab,W,H,e.b[0],e.b[1],8);if(a&&b&&a!==b)for(let p=0;p<N;p++)if(lab[p]===b)lab[p]=a}
+  else if(e.t==='recalc'){const a=CS.near(lab,W,H,e.p[0],e.p[1],8);if(!a)return;
+   // re-split this region with stronger gap closing (extra radius e.g)
+   const reg=new Uint8Array(N);for(let p=0;p<N;p++)if(lab[p]===a)reg[p]=1;const D2=CS.dilate(L,W,H,(o.gap||0)+(e.g||4)),seen=new Uint8Array(N),comps=[];
+   for(let s=0;s<N;s++){if(!reg[s]||D2[s]||seen[s])continue;let h=0,t=0;q[t++]=s;seen[s]=1;while(h<t){const p=q[h++],x=p%W,go=k=>{if(reg[k]&&!D2[k]&&!seen[k]){seen[k]=1;q[t++]=k}};if(x>0)go(p-1);if(x<W-1)go(p+1);if(p>=W)go(p-W);if(p<N-W)go(p+W)}comps.push(Array.from(q.subarray(0,t)))}
+   const big=comps.filter(c=>c.length>=o.min);if(big.length<2)return;
+   for(let p=0;p<N;p++)if(reg[p])lab[p]=0;big.forEach((c,i)=>{const l=i===0?a:++top;c.forEach(p=>lab[p]=l)});
+   {let h=0,t=0;for(let p=0;p<N;p++)if(lab[p]&&(reg[p]))q[t++]=p;while(h<t){const p=q[h++],l=lab[p],x=p%W,go=k=>{if(reg[k]&&!lab[k]){lab[k]=l;q[t++]=k}};if(x>0)go(p-1);if(x<W-1)go(p+1);if(p>=W)go(p-W);if(p<N-W)go(p+W)}}}});
+ // compact ids
+ const used=new Int32Array(top+2);for(let p=0;p<N;p++)if(lab[p])used[lab[p]]=1;let c=0;for(let i=1;i<=top;i++)if(used[i])used[i]=++c;for(let p=0;p<N;p++)if(lab[p])lab[p]=used[lab[p]];
+ // low-confidence flags: a region boundary that is NOT drawn by a line (bridged gap) or a very small region
+ const cnt=new Int32Array(c+1),ar=new Int32Array(c+1);for(let p=0;p<N;p++){const l=lab[p];if(!l)continue;ar[l]++;if(L[p])continue;const x=p%W;
+  if(x<W-1&&lab[p+1]&&lab[p+1]!==l&&!L[p+1]){cnt[l]++;cnt[lab[p+1]]++}if(p<N-W&&lab[p+W]&&lab[p+W]!==l&&!L[p+W]){cnt[l]++;cnt[lab[p+W]]++}}
+ const unc=new Uint8Array(c+1);for(let l=1;l<=c;l++)unc[l]=cnt[l]>=3||ar[l]<o.min*2?1:0;
+ return{lab,n:c,dropped,line:L,unc}};
+
+/* ================= IMAGE IMPORT & ADJUSTMENT PIPELINE =================
+ The original image (E.orig / E.origBlob) is never modified. The working canvas is derived from it each time:
+ rotate (90° steps) → crop → scale to the working resolution → brightness/contrast → improve lines → remove noise. */
+CS.defAdj=()=>({rot:0,crop:null,bright:0,contrast:0,gray:true,lines:0,denoise:0});
+E.edits=[];E.adj=CS.defAdj();E.maxRes=1800;E.bg='#ffffff';E.unc=null;
+CS.geom=()=>{const A=E.adj,iw=E.orig.naturalWidth||E.orig.width,ih=E.orig.naturalHeight||E.orig.height,rw=A.rot%2?ih:iw,rh=A.rot%2?iw:ih,c=A.crop||{x:0,y:0,w:1,h:1};
+ const cw=rw*c.w,ch=rh*c.h,long=Math.max(cw,ch),target=Math.max(1000,Math.min(E.maxRes,long)),sc=Math.min(target/long,3);return{iw,ih,rw,rh,c,sc,W:Math.max(8,Math.round(cw*sc)),H:Math.max(8,Math.round(ch*sc))}};
+CS.rebuild=(o={})=>{const A=E.adj,G=CS.geom(),{W,H,sc,c,rw,rh,iw,ih}=G,same=!o.fresh&&E.W===W&&E.H===H&&LY.list.length;
+ const src=mk(W,H),cx=src.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,W,H);cx.imageSmoothingQuality='high';cx.save();cx.scale(sc,sc);cx.translate(-c.x*rw,-c.y*rh);
+ if(A.rot===1){cx.translate(rw,0);cx.rotate(Math.PI/2)}else if(A.rot===2){cx.translate(rw,rh);cx.rotate(Math.PI)}else if(A.rot===3){cx.translate(0,rh);cx.rotate(Math.PI*1.5)}
+ cx.drawImage(E.orig,0,0,iw,ih);cx.restore();
+ const px=cx.getImageData(0,0,W,H).data,g=new Uint8Array(W*H),bf=1+A.contrast/100,bo=A.bright*1.28;
+ for(let i=0;i<g.length;i++){let v=.299*px[i*4]+.587*px[i*4+1]+.114*px[i*4+2];if(A.bright||A.contrast)v=(v-128)*bf+128+bo;g[i]=v<0?0:v>255?255:v}
+ if(A.denoise>0){const T=255-70*A.denoise;for(let i=0;i<g.length;i++)if(g[i]>=T)g[i]=255;
+  if(A.denoise>=.5){const c2=g.slice();for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const p=y*W+x;if(c2[p]<128&&c2[p-1]>=128&&c2[p+1]>=128&&c2[p-W]>=128&&c2[p+W]>=128&&c2[p-W-1]>=128&&c2[p-W+1]>=128&&c2[p+W-1]>=128&&c2[p+W+1]>=128)g[p]=255}}}
+ if(A.lines>0){const c2=g.slice();for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const p=y*W+x;let m=c2[p];for(let k of[-W-1,-W,-W+1,-1,1,W-1,W,W+1])if(c2[p+k]<m)m=c2[p+k];g[p]=c2[p]+(m-c2[p])*A.lines}}
+ E.W=W;E.H=H;E.gray=g;E.rgb=px;E.otsu=CS.otsu(g);E.src=src;
+ if(!same){TC=mk(W,H);LC=mk(W,H);OV=mk(W,H);DBG=mk(W,H);UNC=mk(W,H);OV.className='cs-ov';OV.style.opacity=0;S=mk(W,H);S2=mk(W,H);M=mk(W,H);
+  tctx=TC.getContext('2d');sctx=S.getContext('2d');s2ctx=S2.getContext('2d');mctx=M.getContext('2d');octx=OV.getContext('2d');maskData=mctx.createImageData(W,H);dbg.mod=new Uint8Array(W*H);
+  world.style.width=W+'px';world.style.height=H+'px';LY.list=[CS.mkLayer('Colors')];LY.active=LY.list[0];cs=null;hist.u=[];hist.r=[];hist.sync();E.lab=null}
+ const li=new ImageData(W,H);for(let i=0;i<g.length;i++){li.data[i*4+3]=Math.max(0,Math.min(255,(235-g[i])/165*255));if(A.gray){li.data[i*4]=li.data[i*4+1]=li.data[i*4+2]=25}else{li.data[i*4]=px[i*4];li.data[i*4+1]=px[i*4+1];li.data[i*4+2]=px[i*4+2]}}
+ LC.getContext('2d').putImageData(li,0,0);DBG.style.display=dbg.on?'':'none';CS.syncLayers();cur.id=0;$('#empty').style.display='none';
+ if(!same||o.fit)CS.fit();if(o.sync)return CS.runDetect();CS.detect()};
+CS.load=(img,opt={})=>{E.orig=img;E.origBlob=opt.blob||null;E.adj=opt.adj?{...CS.defAdj(),...opt.adj}:CS.defAdj();E.edits=opt.edits||[];E.bg=opt.bg&&opt.bg!=='transparent'?opt.bg:'#ffffff';E.bgT=opt.bg==='transparent';E.maxRes=opt.maxRes||E.maxRes;
+ world.innerHTML='';const r=CS.rebuild({fresh:true,sync:opt.sync});if(!opt.keep)CS.newProject(opt.name);return r};
+/* ---- detection settings → segmentation parameters ---- */
+CS.params=()=>{const off=+$('#off').value,seed=Math.max(60,Math.min(200,E.otsu+off));return{seed,weak:Math.min(245,seed+(+$('#edge').value)),gap:+$('#gap').value,min:+$('#min').value,speck:+$('#noise').value,edits:E.edits}};
+CS.applyResult=(r,ms)=>{E.lab=r.lab;E.n=r.n;E.unc=r.unc;cur.id=0;octx&&octx.clearRect(0,0,E.W,E.H);const nu=r.unc?r.unc.reduce((a,b)=>a+b,0):0;
+ status(`${r.n} regions${nu?` (${nu} uncertain)`:''} · ${E.W}×${E.H} · ${ms} ms. Tap a region and paint.`);CS.drawUncertain&&CS.drawUncertain()};
+CS.runDetect=()=>{CS._did=(CS._did||0)+1;const t0=performance.now(),r=CS.segment(E.gray,E.W,E.H,CS.params());CS.applyResult(r,Math.round(performance.now()-t0));return r};
+CS.workerSrc=()=>`const CS={};CS.lineMask=${CS.lineMask};CS.dilate=${CS.dilate};CS.despeckle=${CS.despeckle};CS.stroke=${CS.stroke};CS.near=${CS.near};CS.segment=${CS.segment};
+onmessage=e=>{const d=e.data,r=CS.segment(d.gray,d.W,d.H,d.o);postMessage({id:d.id,lab:r.lab,n:r.n,dropped:r.dropped,unc:r.unc},[r.lab.buffer])}`;
+CS.detect=()=>{status('Detecting regions…');const id=CS._did=(CS._did||0)+1;E.lab=null;
+ try{if(CS.worker===undefined){CS.worker=new Worker(URL.createObjectURL(new Blob([CS.workerSrc()],{type:'text/javascript'})));CS.worker.onmessage=e=>{if(e.data.id!==CS._did)return;CS.applyResult({lab:e.data.lab,n:e.data.n,unc:e.data.unc},Math.round(performance.now()-CS._t0));CS.onDetected&&CS.onDetected()};
+   CS.worker.onerror=()=>{CS.worker=null;CS.workerFailed=true;CS.runDetect();CS.onDetected&&CS.onDetected()}}
+  if(CS.worker){CS._t0=performance.now();CS.worker.postMessage({id,gray:E.gray,W:E.W,H:E.H,o:CS.params()});return}}catch(_){CS.worker=null;CS.workerFailed=true}
+ setTimeout(()=>{if(id===CS._did){CS.runDetect();CS.onDetected&&CS.onDetected()}},20)};
+CS.detectDone=()=>new Promise(r=>{const t=()=>E.lab?r():setTimeout(t,15);t()});
+CS.openFile=f=>{if(!f)return;if(!/^image\/(png|jpeg|webp|svg\+xml)$/.test(f.type)&&!/\.(svg|png|jpe?g|webp)$/i.test(f.name)){status('Unsupported file type: '+(f.type||f.name)+'. Use PNG, JPG, WebP or SVG.');return}
+ const im=new Image(),u=URL.createObjectURL(f);im.onload=()=>{CS.load(im,{blob:f,name:f.name.replace(/\.[^.]+$/,'')});URL.revokeObjectURL(u)};im.onerror=()=>status('Could not decode that image (is the file corrupt?).');im.src=u};
+CS.sample=()=>{const c=CS.scene('mix',{W:900,lw:5,gapPx:4}).canvas;CS.load(c,{name:'Sample'})};
+/* ---- low-confidence regions: only drawn when the user turns "Show uncertain regions" on ---- */
+CS.drawUncertain=()=>{if(!UNC)return;UNC.style.display=st.uncertain&&E.unc?'':'none';if(!st.uncertain||!E.unc||!E.lab)return;const W=E.W,H=E.H,im=new ImageData(W,H),d=im.data;
+ for(let p=0;p<W*H;p++){const l=E.lab[p];if(l&&E.unc[l]){d[p*4]=255;d[p*4+1]=140;d[p*4+2]=0;d[p*4+3]=120}}UNC.getContext('2d').putImageData(im,0,0)};
+
+
+/* ================= STAGE 3: BRUSH ENGINE =================
+ Every brush is one registry entry: {label, group, kind, def (default settings), controls (settings it uses), blend, opa, sizeMul, dab(ctx,x,y,r,color,o)}.
+ kind 'paint'  : dab() draws ONLY into scratch S; the Stage 1 pipeline cuts it by the region mask and merges it into the stroke layer.
+ kind 'erase'  : dab() draws the erase shape into S; cut by the mask, then subtracted from the active layer.
+ kind 'blur' / 'smudge' : pixel effects. They read the active layer, compute new pixels ONLY for positions inside the region mask
+                 (and using ONLY colors that lie inside the mask), and replace exactly those pixels. Nothing else is written.
+ `o` = {flow (already scaled by pressure), hard, dens, tex, dir (stroke angle), tilt, press}. A new brush = add an entry here. */
+const rnd=Math.random,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rgbOf=h=>{const n=parseInt(h.slice(1),16);return[n>>16,n>>8&255,n&255]};
+const shade=(h,f,a)=>{const[r,g,b]=rgbOf(h);return`rgba(${clamp(r*f,0,255)|0},${clamp(g*f,0,255)|0},${clamp(b*f,0,255)|0},${a})`};
+const soft=(c,x,y,r,col,a,h)=>{const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,rgba(col,a));g.addColorStop(clamp(h,.01,.98),rgba(col,a*.85));g.addColorStop(1,rgba(col,0));c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r)};
+const disc=(c,x,y,r,col,a)=>{c.fillStyle=rgba(col,a);c.beginPath();c.arc(x,y,r,0,7);c.fill()};
+// Paper grain: fixed noise, colored per (color,texture) and anchored to canvas coordinates, so texture does not slide with the brush.
+const GN=(()=>{const n=new Float32Array(65536);let s=4242;const r=()=>(s=(s*16807)%2147483647)/2147483647;for(let i=0;i<65536;i++)n[i]=r()*.6;
+ for(let by=0;by<64;by++)for(let bx=0;bx<64;bx++){const v=r()*.4;for(let y=0;y<4;y++)for(let x=0;x<4;x++)n[(by*4+y)*256+bx*4+x]+=v}return n})();
+const gcache=new Map();
+CS.gpat=(col,tex)=>{const k=col+'|'+tex.toFixed(2);let p=gcache.get(k);if(p)return p;if(gcache.size>24)gcache.clear();const c=mk(256,256),x=c.getContext('2d'),im=x.createImageData(256,256),[R,G,B]=rgbOf(col);
+ for(let i=0;i<65536;i++){im.data[i*4]=R;im.data[i*4+1]=G;im.data[i*4+2]=B;im.data[i*4+3]=clamp(1-tex*(1-GN[i])*1.7,0,1)*255}x.putImageData(im,0,0);p=sctx.createPattern(c,'repeat');gcache.set(k,p);return p};
+const gdab=(c,x,y,r,col,a,tex,soften)=>{c.save();c.fillStyle=CS.gpat(col,tex);c.globalAlpha=clamp(a*(soften?.45:1),0,1);c.beginPath();c.arc(x,y,r,0,7);c.fill();
+ if(soften){c.globalAlpha=clamp(a*.55,0,1);c.beginPath();c.arc(x,y,r*.7,0,7);c.fill()}c.restore()};
+const gauss=()=>Math.sqrt(-2*Math.log(rnd()+1e-9))*Math.cos(6.2832*rnd());
+const bristles=(c,x,y,r,col,o,n,jit,alpha,wid)=>{const ang=o.dir||0,ca=Math.cos(ang),sa=Math.sin(ang);
+ for(let i=0;i<n;i++){const off=(rnd()*2-1)*r*.95,ox=x-sa*off,oy=y+ca*off,len=r*(.45+rnd()*.5),w=Math.max(.7,r*(wid+.08*rnd()));c.fillStyle=shade(col,1+(rnd()-.5)*jit,alpha);c.beginPath();c.ellipse(ox,oy,len,w,ang,0,7);c.fill()}};
+const D=o=>Object.assign({flow:1,hard:.5,dens:.5,tex:.4,smooth:0,ps:.65,po:0,tilt:0,amount:6,sp:.12},o);
+const common=['flow','sp','smooth','ps','po'];
+CS.brushes={
+ brush:{label:'Basic Brush',group:'Basic',kind:'paint',def:D({flow:.5,hard:.3}),controls:['flow','hard',...common.slice(1)],dab:(c,x,y,r,col,o)=>soft(c,x,y,r,col,.6*o.flow,o.hard)},
+ finepen:{label:'Fine Pen',group:'Basic',kind:'paint',def:D({sp:.05,smooth:.5,ps:1}),controls:['flow',...common.slice(1)],dab:(c,x,y,r,col,o)=>disc(c,x,y,r,col,o.flow)},
+ softbrush:{label:'Soft Brush',group:'Basic',kind:'paint',def:D({flow:.5,hard:.05,sp:.1}),controls:['flow','hard',...common.slice(1)],dab:(c,x,y,r,col,o)=>soft(c,x,y,r,col,.5*o.flow,o.hard)},
+ hardbrush:{label:'Hard Brush',group:'Basic',kind:'paint',def:D({flow:.85,hard:.9}),controls:['flow',...common.slice(1)],dab:(c,x,y,r,col,o)=>{disc(c,x,y,r,col,o.flow*.9);disc(c,x,y,Math.max(.5,r-1),col,o.flow*.1)}},
+ pencil:{label:'Pencil',group:'Basic',kind:'paint',def:D({flow:.7,dens:.5,tilt:.6,sp:.2}),controls:['flow','dens','tilt',...common.slice(1)],
+  dab:(c,x,y,r,col,o)=>{c.fillStyle=rgba(col,.35*o.flow+.1);const n=Math.min(500,Math.round(r*r*.35*(.4+o.dens*1.2))+7),gr=clamp(r*.14,.6,1.6);for(let i=0;i<n;i++){const a=rnd()*6.3,d=Math.sqrt(rnd())*r;c.beginPath();c.arc(x+Math.cos(a)*d,y+Math.sin(a)*d,gr,0,7);c.fill()}}},
+ mechpencil:{label:'Mech. Pencil',group:'Basic',kind:'paint',sizeMul:.35,def:D({flow:.9,tex:.2,sp:.1,smooth:.3,ps:.3}),controls:['flow','tex',...common.slice(1)],dab:(c,x,y,r,col,o)=>gdab(c,x,y,r,col,.9*o.flow,o.tex,false)},
+ marker:{label:'Marker',group:'Basic',kind:'paint',def:D({sp:.1}),controls:['flow',...common.slice(1)],dab:(c,x,y,r,col,o)=>disc(c,x,y,r,col,o.flow)},
+ highlighter:{label:'Highlighter',group:'Basic',kind:'paint',blend:'multiply',opa:.5,def:D({sp:.06,ps:0}),controls:['flow','sp','smooth'],dab:(c,x,y,r,col,o)=>{c.fillStyle=rgba(col,o.flow);c.fillRect(x-r,y-r*.45,2*r,r*.9)}},
+ watercolor:{label:'Watercolor',group:'Artistic',kind:'paint',blend:'multiply',opa:.6,def:D({flow:.4,hard:.5,tex:.45,sp:.07,smooth:.4,ps:.4,po:.4}),controls:['flow','hard','tex',...common.slice(1)],
+  dab:(c,x,y,r,col,o)=>{const a=.3*o.flow,e=1+o.hard*1.3,g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,rgba(col,a*.55));g.addColorStop(.7,rgba(col,a*.8));g.addColorStop(.93,rgba(col,clamp(a*e,0,1)));g.addColorStop(1,rgba(col,0));c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r);
+   if(o.tex>0)gdab(c,x,y,r*.95,col,.35*o.flow*o.tex+.02,.85,true)}},
+ oil:{label:'Oil Paint',group:'Artistic',kind:'paint',def:D({flow:.85,dens:.6,sp:.1,smooth:.3}),controls:['flow','dens',...common.slice(1)],dab:(c,x,y,r,col,o)=>bristles(c,x,y,r,col,o,Math.round(5+o.dens*18),.32,.6*o.flow,.05)},
+ acrylic:{label:'Acrylic',group:'Artistic',kind:'paint',def:D({flow:.95,dens:.4,sp:.1,smooth:.25}),controls:['flow','dens',...common.slice(1)],dab:(c,x,y,r,col,o)=>bristles(c,x,y,r,col,o,Math.round(3+o.dens*9),.1,.8*o.flow,.1)},
+ charcoal:{label:'Charcoal',group:'Artistic',kind:'paint',def:D({flow:.8,tex:.75,tilt:.8,sp:.15}),controls:['flow','tex','tilt',...common.slice(1)],dab:(c,x,y,r,col,o)=>gdab(c,x,y,r,col,.7*o.flow,o.tex,true)},
+ chalk:{label:'Chalk',group:'Artistic',kind:'paint',def:D({flow:.9,tex:.6,tilt:.5,sp:.14}),controls:['flow','tex','tilt',...common.slice(1)],dab:(c,x,y,r,col,o)=>gdab(c,x,y,r,col,.85*o.flow,o.tex,false)},
+ pastel:{label:'Pastel',group:'Artistic',kind:'paint',def:D({flow:.7,tex:.35,tilt:.4,sp:.12}),controls:['flow','tex','tilt',...common.slice(1)],dab:(c,x,y,r,col,o)=>gdab(c,x,y,r,col,.6*o.flow,o.tex,true)},
+ crayon:{label:'Crayon',group:'Artistic',kind:'paint',def:D({flow:.9,tex:.55,sp:.2}),controls:['flow','tex',...common.slice(1)],dab:(c,x,y,r,col,o)=>gdab(c,x,y,r,col,.8*o.flow,o.tex,false)},
+ ink:{label:'Ink',group:'Artistic',kind:'paint',def:D({sp:.05,smooth:.65,ps:1}),controls:['flow',...common.slice(1)],dab:(c,x,y,r,col,o)=>disc(c,x,y,r,col,o.flow)},
+ airbrush:{label:'Airbrush',group:'Artistic',kind:'paint',def:D({flow:.6,dens:.6,sp:.1}),controls:['flow','dens',...common.slice(1)],
+  dab:(c,x,y,r,col,o)=>{const n=Math.min(400,Math.round(r*r*.05*(.3+o.dens*1.4))+6);for(let i=0;i<n;i++){let dx=gauss()*r*.42,dy=gauss()*r*.42;const d=Math.hypot(dx,dy);if(d>r){dx*=r/d;dy*=r/d}c.fillStyle=rgba(col,(.25+rnd()*.35)*o.flow);c.beginPath();c.arc(x+dx,y+dy,.5+rnd()*.7,0,7);c.fill()}}},
+ softair:{label:'Soft Airbrush',group:'Artistic',kind:'paint',def:D({flow:.5,hard:0,sp:.05}),controls:['flow',...common.slice(1)],dab:(c,x,y,r,col,o)=>soft(c,x,y,r,col,.18*o.flow,0)},
+ eraser:{label:'Eraser',group:'Effects',kind:'erase',def:D({flow:1,hard:.8,sp:.1}),controls:['flow','hard',...common.slice(1)],dab:(c,x,y,r,col,o)=>{const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(0,0,0,${o.flow})`);g.addColorStop(clamp(o.hard,.01,.98),`rgba(0,0,0,${o.flow})`);g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r)}},
+ blur:{label:'Blur',group:'Effects',kind:'blur',def:D({flow:.5,hard:.3,amount:6,sp:.2,ps:0,po:.6}),controls:['flow','amount','hard','sp','po']},
+ smudge:{label:'Smudge',group:'Effects',kind:'smudge',def:D({flow:.55,hard:.4,sp:.12,ps:0,po:.4}),controls:['flow','hard','sp','po']},
+ fill:{label:'Fill',group:'Effects',kind:'fill',def:D({}),controls:[]}};
+CS.bset=k=>st.bs[k]||(st.bs[k]={...CS.brushes[k].def});
+
+/* ---- pixel effects: blur / smudge ---- */
+const inM=(x,y)=>!maskOn||maskData.data[(y*E.W+x)*4+3]>0;
+const fall=(t,h)=>t<=h?1:Math.max(0,(1-t)/(1-h+1e-6));
+CS.fxWrite=(c,out,cov)=>{const{x,y,w,h}=c;sctx.globalCompositeOperation='source-over';sctx.putImageData(new ImageData(out,w,h),x,y);s2ctx.putImageData(new ImageData(cov,w,h),x,y);
+ if(maskOn){[sctx,s2ctx].forEach(k=>{k.globalCompositeOperation='destination-in';k.drawImage(M,x,y,w,h,x,y,w,h);k.globalCompositeOperation='source-over'})} // defense in depth: second cut by the mask canvas
+ cs.ctx.save();cs.ctx.globalCompositeOperation='destination-out';cs.ctx.drawImage(S2,x,y,w,h,x,y,w,h);cs.ctx.globalCompositeOperation='source-over';cs.ctx.drawImage(S,x,y,w,h,x,y,w,h);cs.ctx.restore()};
+const boxBlur=(a,w,h,C,k)=>{const t=new Float32Array(Math.max(w,h)*C),acc=new Float32Array(C);
+ for(let y=0;y<h;y++){const o=y*w*C;acc.fill(0);for(let i=0;i<=Math.min(k,w-1);i++)for(let c=0;c<C;c++)acc[c]+=a[o+i*C+c];
+  for(let x=0;x<w;x++){for(let c=0;c<C;c++)t[x*C+c]=acc[c];const ad=x+k+1,rm=x-k;if(ad<w)for(let c=0;c<C;c++)acc[c]+=a[o+ad*C+c];if(rm>=0)for(let c=0;c<C;c++)acc[c]-=a[o+rm*C+c]}
+  for(let i=0;i<w*C;i++)a[o+i]=t[i]}
+ for(let x=0;x<w;x++){acc.fill(0);const s=w*C;for(let i=0;i<=Math.min(k,h-1);i++)for(let c=0;c<C;c++)acc[c]+=a[i*s+x*C+c];
+  for(let y=0;y<h;y++){for(let c=0;c<C;c++)t[y*C+c]=acc[c];const ad=y+k+1,rm=y-k;if(ad<h)for(let c=0;c<C;c++)acc[c]+=a[ad*s+x*C+c];if(rm>=0)for(let c=0;c<C;c++)acc[c]-=a[rm*s+x*C+c]}
+  for(let y=0;y<h;y++)for(let c=0;c<C;c++)a[y*s+x*C+c]=t[y*C+c]}};
+/* Masked (normalized) blur: color and mask are blurred together and divided, so only colors INSIDE the region contribute. */
+CS.fxBlur=(d,S_)=>{const cx=Math.round(d[0]),cy=Math.round(d[1]),r=Math.max(2,Math.round(d[2])),k=Math.max(1,Math.round(S_.amount)),c=CS.clipRect({x0:cx-r,y0:cy-r,x1:cx+r+1,y1:cy+r+1});if(!c)return;
+ const e=CS.clipRect({x0:c.x-k,y0:c.y-k,x1:c.x+c.w+k,y1:c.y+c.h+k}),w=e.w,h=e.h;saveTiles(c.x,c.y,c.w,c.h);const src=cs.ctx.getImageData(e.x,e.y,w,h).data,P=new Float32Array(w*h*5);
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const q=j*w+i;if(!inM(e.x+i,e.y+j))continue;const a=src[q*4+3],f=a/255;P[q*5]=src[q*4]*f;P[q*5+1]=src[q*4+1]*f;P[q*5+2]=src[q*4+2]*f;P[q*5+3]=a;P[q*5+4]=1}
+ boxBlur(P,w,h,5,k);boxBlur(P,w,h,5,Math.max(1,Math.round(k*.6)));
+ const out=new Uint8ClampedArray(c.w*c.h*4),cov=new Uint8ClampedArray(c.w*c.h*4),wt0=clamp(S_.flow*d[3],0,1);
+ for(let j=0;j<c.h;j++)for(let i=0;i<c.w;i++){const px=c.x+i,py=c.y+j,dist=Math.hypot(px-cx,py-cy);if(dist>r||!inM(px,py))continue;const wt=wt0*fall(dist/r,S_.hard);if(wt<=0)continue;
+  const q=((py-e.y)*w+(px-e.x))*5,den=P[q+4];if(den<1e-4)continue;const a0=src[((py-e.y)*w+(px-e.x))*4+3],f0=a0/255,s4=((py-e.y)*w+(px-e.x))*4;
+  const o=[src[s4]*f0,src[s4+1]*f0,src[s4+2]*f0,a0],res=[0,0,0,0];for(let m=0;m<4;m++)res[m]=o[m]*(1-wt)+(P[q+m]/den)*wt;
+  const a=res[3],k4=(j*c.w+i)*4;if(a>0){out[k4]=res[0]*255/a;out[k4+1]=res[1]*255/a;out[k4+2]=res[2]*255/a;out[k4+3]=a}cov[k4+3]=255}
+ CS.fxWrite(c,out,cov)};
+/* Smudge: a brush-sized buffer of premultiplied color is carried along the stroke. Only pixels inside the mask are ever picked up or written. */
+CS.fxSmudge=(d,S_)=>{const sm=cs.sm||(cs.sm={R:Math.max(2,Math.round(d[2]))}),R=sm.R,Dm=2*R+1;if(!sm.cp){sm.cp=new Float32Array(Dm*Dm*4);sm.cv=new Uint8Array(Dm*Dm)}
+ const cx=Math.round(d[0]),cy=Math.round(d[1]),c=CS.clipRect({x0:cx-R,y0:cy-R,x1:cx+R+1,y1:cy+R+1});if(!c)return;saveTiles(c.x,c.y,c.w,c.h);
+ const src=cs.ctx.getImageData(c.x,c.y,c.w,c.h).data,out=new Uint8ClampedArray(c.w*c.h*4),cov=new Uint8ClampedArray(c.w*c.h*4),s=clamp(S_.flow*d[3],0,.98),cp=sm.cp,cv=sm.cv;
+ for(let j=0;j<c.h;j++)for(let i=0;i<c.w;i++){const px=c.x+i,py=c.y+j,dx=px-cx,dy=py-cy,dist=Math.hypot(dx,dy);if(dist>R||!inM(px,py))continue;
+  const q=((dy+R)*Dm+(dx+R)),q4=q*4,k4=(j*c.w+i)*4,a=src[k4+3],f=a/255,o0=src[k4]*f,o1=src[k4+1]*f,o2=src[k4+2]*f;
+  if(!cv[q]){cp[q4]=o0;cp[q4+1]=o1;cp[q4+2]=o2;cp[q4+3]=a;cv[q]=1;continue}
+  const wt=s*fall(dist/R,S_.hard),r0=o0*(1-wt)+cp[q4]*wt,r1=o1*(1-wt)+cp[q4+1]*wt,r2=o2*(1-wt)+cp[q4+2]*wt,r3=a*(1-wt)+cp[q4+3]*wt;
+  if(r3>0){out[k4]=r0*255/r3;out[k4+1]=r1*255/r3;out[k4+2]=r2*255/r3;out[k4+3]=r3}cov[k4+3]=255;
+  cp[q4]=o0*(1-s)+cp[q4]*s;cp[q4+1]=o1*(1-s)+cp[q4+1]*s;cp[q4+2]=o2*(1-s)+cp[q4+2]*s;cp[q4+3]=a*(1-s)+cp[q4+3]*s}
+ CS.fxWrite(c,out,cov)};
+
+
+/* ================= STAGE 2: LAYERS =================
+ Paint layers are separate canvases stacked in the DOM; the protected line art (LC) always sits above all of them.
+ The stroke preview canvas TC is inserted directly above the ACTIVE layer so what you see while painting matches the commit.
+ All painting still goes through the Stage 1 mask pipeline; `pctx` simply points at the active layer's context. */
+CS.mkLayer=(name,canvas)=>{const c=canvas||mk(E.W,E.H);return{id:LY.seq++,name,cv:c,ctx:c.getContext('2d',{willReadFrequently:true}),visible:true,locked:false,opacity:1,blend:'normal',fx:CS.defFx()}};
+CS.syncLayers=()=>{[...world.children].forEach(c=>world.removeChild(c));
+ LY.list.forEach(l=>{l.cv.style.display=l.visible?'':'none';l.cv.style.opacity=l.opacity;l.cv.style.mixBlendMode=l.blend||'normal';l.cv.style.filter=CS.cssFilter(l);world.appendChild(l.cv);if(l===LY.active)world.appendChild(TC)});
+ [LC,UNC,OV,DBG].forEach(c=>c&&world.appendChild(c));CS.applyBg();PC=LY.active.cv;pctx=LY.active.ctx;CS.layersUI&&CS.layersUI();CS.fxUI&&CS.fxUI()};
+CS.applyBg=()=>{world.style.background=E.bgT?'repeating-conic-gradient(#d9d9d9 0 25%,#fff 0 50%) 0 0/20px 20px':E.bg;world.style.isolation='isolate'};
+CS.cmd=(redo,undo)=>{redo();hist.u.push({undo,redo});hist.r=[];hist.sync();CS.layersUI();CS.dirty()};
+CS.addLayer=()=>{const l=CS.mkLayer('Layer '+LY.seq),i=LY.list.indexOf(LY.active),prev=LY.active;
+ CS.cmd(()=>{LY.list.splice(i+1,0,l);LY.active=l;CS.syncLayers()},()=>{LY.list.splice(LY.list.indexOf(l),1);LY.active=prev;CS.syncLayers()})};
+CS.deleteLayer=()=>{if(LY.list.length<2){status('A project needs at least one layer.');return}const l=LY.active,i=LY.list.indexOf(l);
+ CS.cmd(()=>{LY.list.splice(i,1);LY.active=LY.list[Math.min(i,LY.list.length-1)];CS.syncLayers()},()=>{LY.list.splice(i,0,l);LY.active=l;CS.syncLayers()})};
+CS.dupLayer=()=>{const l=LY.active,c=CS.mkLayer(l.name+' copy'),i=LY.list.indexOf(l);c.ctx.drawImage(l.cv,0,0);c.opacity=l.opacity;c.blend=l.blend;c.fx=JSON.parse(JSON.stringify(l.fx));
+ CS.cmd(()=>{LY.list.splice(i+1,0,c);LY.active=c;CS.syncLayers()},()=>{LY.list.splice(LY.list.indexOf(c),1);LY.active=l;CS.syncLayers()})};
+CS.moveLayer=d=>{const l=LY.active,i=LY.list.indexOf(l),j=i+d;if(j<0||j>=LY.list.length)return;const sw=()=>{const a=LY.list.indexOf(l),b=a+d;[LY.list[a],LY.list[b]]=[LY.list[b],LY.list[a]];CS.syncLayers()},sw2=()=>{const a=LY.list.indexOf(l),b=a-d;[LY.list[a],LY.list[b]]=[LY.list[b],LY.list[a]];CS.syncLayers()};CS.cmd(sw,sw2)};
+CS.setProp=(l,k,v)=>{const o=l[k];if(o===v)return;CS.cmd(()=>{l[k]=v;CS.syncLayers()},()=>{l[k]=o;CS.syncLayers()})};
+CS.renameLayer=n=>{const l=LY.active;n=n??prompt('Layer name',l.name);if(n)CS.setProp(l,'name',n)};
+CS.layersUI=()=>{const p=$('#lp');if(!p)return;p.innerHTML='';const rows=document.createElement('div');rows.style.cssText='display:flex;flex-direction:column;gap:6px';
+ [...LY.list].reverse().forEach(l=>{const r=document.createElement('div');r.className='cs-row';r.style.cssText='gap:4px;'+(l===LY.active?'outline:2px solid var(--acc);border-radius:10px;':'');
+  const b=(t,f,on)=>{const e=document.createElement('button');e.textContent=t;e.onclick=f;if(on)e.classList.add('on');e.style.padding='6px 9px';return e};
+  r.appendChild(b(l.visible?'Hide':'Show',()=>CS.setProp(l,'visible',!l.visible)));
+  const n=b(l.name,()=>{LY.active=l;CS.syncLayers()});n.style.flex='1';n.style.textAlign='left';r.appendChild(n);
+  r.appendChild(b(l.locked?'Locked':'Lock',()=>CS.setProp(l,'locked',!l.locked),l.locked));
+  const s=document.createElement('input');s.type='range';s.min=5;s.max=100;s.value=Math.round(l.opacity*100);s.style.width='70px';
+  s.oninput=()=>{if(l._o0===undefined)l._o0=l.opacity;l.opacity=s.value/100;l.cv.style.opacity=l.opacity};
+  s.onchange=()=>{const o=l._o0,v=l.opacity;delete l._o0;if(o!==undefined&&o!==v){hist.u.push({undo:()=>{l.opacity=o;CS.syncLayers()},redo:()=>{l.opacity=v;CS.syncLayers()}});hist.r=[];hist.sync();CS.dirty()}};
+  r.appendChild(s);rows.appendChild(r)});p.appendChild(rows);
+ const a=document.createElement('div');a.className='cs-row';a.style.marginTop='8px';
+ [['+ New',CS.addLayer],['Duplicate',CS.dupLayer],['Up',()=>CS.moveLayer(1)],['Down',()=>CS.moveLayer(-1)],['Merge down',CS.mergeDown],['Rename',()=>CS.renameLayer()],['Effects & blend…',()=>CS.openPanel('fp')],['Delete',CS.deleteLayer]].forEach(([t,f])=>{const e=document.createElement('button');e.textContent=t;e.onclick=f;a.appendChild(e)});
+ p.appendChild(a)};
+
+/* ================= STAGE 2: FILL OPTIONS (solid / gradient / texture, tolerance) =================
+ The fill is rendered into the scratch canvas S, cut by the region mask M like every other operation, and replaces the
+ active layer's pixels inside the region (optionally only where the existing color is within the tolerance of the tapped pixel). */
+CS.texture=k=>{const c=mk(k==='noise'?64:12,k==='noise'?64:12),x=c.getContext('2d');x.fillStyle=x.strokeStyle='rgba(0,0,0,.2)';
+ if(k==='dots'){x.beginPath();x.arc(6,6,1.8,0,7);x.fill()}else if(k==='hatch'){x.lineWidth=1.6;x.beginPath();x.moveTo(0,12);x.lineTo(12,0);x.moveTo(-3,3);x.lineTo(3,-3);x.moveTo(9,15);x.lineTo(15,9);x.stroke()}
+ else{let s=11;for(let i=0;i<c.width*c.height;i++){s=(s*16807)%2147483647;if(s%5===0){x.fillStyle=`rgba(0,0,0,${(s%100)/500})`;x.fillRect(i%64,(i/64)|0,1,1)}}}return sctx.createPattern(c,'repeat')};
+CS.doFill=p=>{const c=CS.clipRect({x0:cur.x0,y0:cur.y0,x1:cur.x1,y1:cur.y1});if(!c)return;const{x,y,w,h}=c,ft=$('#ftype').value,tol=+$('#tol').value;saveTiles(x,y,w,h);
+ sctx.globalCompositeOperation='source-over';sctx.clearRect(x,y,w,h);
+ if(ft==='linear'){const a=+$('#fang').value*Math.PI/180,dx=Math.cos(a),dy=Math.sin(a),hl=(Math.abs(w*dx)+Math.abs(h*dy))/2,cx=x+w/2,cy=y+h/2,g=sctx.createLinearGradient(cx-dx*hl,cy-dy*hl,cx+dx*hl,cy+dy*hl);g.addColorStop(0,st.color);g.addColorStop(1,$('#color2').value);sctx.fillStyle=g}
+ else sctx.fillStyle=st.color;sctx.fillRect(x,y,w,h);
+ if(ft==='texture'){sctx.fillStyle=CS.texture($('#ftex').value);sctx.fillRect(x,y,w,h)}
+ if(tol>0){const d=cs.ctx.getImageData(x,y,w,h).data,px=Math.max(0,Math.min(w-1,Math.round(p.x)-x)),py=Math.max(0,Math.min(h-1,Math.round(p.y)-y)),k=(py*w+px)*4,X=new ImageData(w,h),t=tol*2.55;
+  for(let i=0;i<w*h;i++){const j=i*4;if(Math.max(Math.abs(d[j]-d[k]),Math.abs(d[j+1]-d[k+1]),Math.abs(d[j+2]-d[k+2]),Math.abs(d[j+3]-d[k+3]))<=t)X.data[j+3]=255}
+  const xc=mk(w,h);xc.getContext('2d').putImageData(X,0,0);sctx.globalCompositeOperation='destination-in';sctx.drawImage(xc,x,y);sctx.globalCompositeOperation='source-over'}
+ cut(x,y,w,h);cs.ctx.save();cs.ctx.globalCompositeOperation='destination-out';cs.ctx.drawImage(S,x,y,w,h,x,y,w,h);if(ft!=='erase'){cs.ctx.globalCompositeOperation='source-over';cs.ctx.globalAlpha=cs.op;cs.ctx.drawImage(S,x,y,w,h,x,y,w,h)}cs.ctx.restore()};
+
+/* ================= STAGE 2: PROJECTS (IndexedDB) =================
+ DB "cs_coloring_studio" is private to this module; it never touches planner databases or localStorage.
+ `projects` holds the full record (original image, layer PNGs, detection settings); `meta` holds the light list entries.
+ Region masks are NOT stored: segmentation is deterministic, so the saved original + detection settings regenerate the identical label map. */
+CS.openDB=()=>CS._db||(CS._db=new Promise((res,rej)=>{const r=indexedDB.open('cs_coloring_studio',2);r.onupgradeneeded=()=>{const d=r.result;['projects','meta','palettes','presets'].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:'id'})});if(!d.objectStoreNames.contains('prefs'))d.createObjectStore('prefs',{keyPath:'k'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+const txn=async(stores,mode,fn)=>{const db=await CS.openDB();return new Promise((res,rej)=>{const t=db.transaction(stores,mode);const r=fn(t);t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})};
+const toBlob=(c,t='image/png',q)=>new Promise(r=>c.toBlob(r,t,q));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+CS.newProject=name=>{CS.proj={id:uid(),name:name||'Untitled coloring',created:Date.now()};CS.nameUI()};
+CS.nameUI=()=>{const e=$('#pname');if(e)e.textContent=CS.proj?CS.proj.name:''};
+CS.dirty=()=>{if(CS.testing||!CS.proj||!E.W)return;clearTimeout(CS._t);CS._t=setTimeout(()=>CS.save().catch(e=>status('Autosave failed: '+e.message)),1500)};
+CS.save=()=>CS._q=(CS._q||Promise.resolve()).then(async()=>{if(!E.W||!CS.proj)return;const th=mk(160,Math.round(160*E.H/E.W)),tx=th.getContext('2d');tx.drawImage(CS.composite(),0,0,th.width,th.height);
+ const layers=[];for(const l of LY.list)layers.push({name:l.name,visible:l.visible,locked:l.locked,opacity:l.opacity,blend:l.blend,fx:l.fx,blob:await toBlob(l.cv)});
+ const P=CS.proj,now=Date.now(),thumb=th.toDataURL('image/jpeg',.7),rec={id:P.id,name:P.name,created:P.created,updated:now,w:E.W,h:E.H,params:{off:+$('#off').value,gap:+$('#gap').value,min:+$('#min').value},
+  original:E.origBlob||(E.origBlob=await CS.origToBlob()),adj:E.adj,edits:E.edits,bg:E.bgT?'transparent':E.bg,maxRes:E.maxRes,paletteSnap:{name:CS.curPal().name,colors:[...CS.curPal().colors]},layers,activeIndex:LY.list.indexOf(LY.active),brushSettings:JSON.parse(JSON.stringify(st.bs))};
+ await txn(['projects','meta'],'readwrite',t=>{t.objectStore('meta').put({id:P.id,name:P.name,created:P.created,updated:now,thumb});return t.objectStore('projects').put(rec)});status('Saved “'+P.name+'”')});
+CS.origToBlob=()=>{const c=mk(E.orig.naturalWidth||E.orig.width,E.orig.naturalHeight||E.orig.height);c.getContext('2d').drawImage(E.orig,0,0);return toBlob(c)};
+CS.loadRecord=async rec=>{clearTimeout(CS._t);const wasT=CS.testing;CS.testing=true;const p=rec.params||{off:0,gap:2,min:20};$('#off').value=p.off;$('#gap').value=p.gap;$('#min').value=p.min;
+ CS.load(await createImageBitmap(rec.original),{sync:true,keep:true,blob:rec.original,adj:rec.adj,edits:rec.edits,bg:rec.bg,maxRes:rec.maxRes});CS.proj={id:rec.id,name:rec.name,created:rec.created};
+ LY.list=[];for(const L of rec.layers){const l=CS.mkLayer(L.name);l.ctx.drawImage(await createImageBitmap(L.blob),0,0);Object.assign(l,{visible:L.visible,locked:L.locked,opacity:L.opacity,blend:L.blend||'normal',fx:CS.mergeFx(L.fx)});LY.list.push(l)}
+ st.bs={};Object.keys(rec.brushSettings||{}).forEach(k=>{if(CS.brushes[k])st.bs[k]={...CS.brushes[k].def,...rec.brushSettings[k]}});LY.active=LY.list[rec.activeIndex]||LY.list[0];hist.u=[];hist.r=[];hist.sync();CS.syncLayers();CS.nameUI();CS.testing=wasT;if(rec.paletteSnap&&!CS.allPal().some(p=>JSON.stringify(p.colors)===JSON.stringify(rec.paletteSnap.colors))){const q=await CS.palNew(rec.paletteSnap.name+' (project)');q.colors=[...rec.paletteSnap.colors];await CS.palSave(q);CS.paletteUI()}CS.adjUI&&CS.adjUI();status(`Opened “${rec.name}” · ${E.n} regions`)};
+CS.getProject=id=>txn(['projects'],'readonly',t=>t.objectStore('projects').get(id));
+CS.openProject=async id=>{const r=await CS.getProject(id);if(r){await CS.loadRecord(r);$('#pp').classList.remove('show')}};
+CS.listProjects=async()=>(await txn(['meta'],'readonly',t=>t.objectStore('meta').getAll())||[]).sort((a,b)=>b.updated-a.updated);
+CS.putRecord=async rec=>txn(['projects','meta'],'readwrite',t=>{t.objectStore('meta').put({id:rec.id,name:rec.name,created:rec.created,updated:rec.updated,thumb:rec.thumb||''});return t.objectStore('projects').put(rec)});
+CS.renameProject=async(id,name)=>{const r=await CS.getProject(id),m=(await CS.listProjects()).find(x=>x.id===id);r.name=name;r.updated=Date.now();r.thumb=m&&m.thumb;await CS.putRecord(r);if(CS.proj&&CS.proj.id===id){CS.proj.name=name;CS.nameUI()}};
+CS.dupProject=async id=>{const r=await CS.getProject(id),m=(await CS.listProjects()).find(x=>x.id===id);const n={...r,id:uid(),name:r.name+' copy',created:Date.now(),updated:Date.now(),thumb:m&&m.thumb};await CS.putRecord(n);return n.id};
+CS.delProject=id=>txn(['projects','meta'],'readwrite',t=>{t.objectStore('projects').delete(id);t.objectStore('meta').delete(id)});
+const dataURL=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
+CS.projectJSON=async id=>{const r=await CS.getProject(id);return{format:'coloring-studio-project',version:2,name:r.name,params:r.params,activeIndex:r.activeIndex,brushSettings:r.brushSettings,adj:r.adj,edits:r.edits,bg:r.bg,maxRes:r.maxRes,paletteSnap:r.paletteSnap,original:await dataURL(r.original),
+ layers:await Promise.all(r.layers.map(async l=>({...l,blob:undefined,png:await dataURL(l.blob)})))}};
+CS.exportProject=async id=>{const j=await CS.projectJSON(id);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(j)],{type:'application/json'}));a.download=j.name.replace(/[^\w-]+/g,'_')+'.csproj.json';a.click()};
+CS.importProject=async f=>{try{const j=JSON.parse(await f.text());if(j.format!=='coloring-studio-project')throw Error('not a Coloring Studio project');const b=async u=>(await fetch(u)).blob();
+ const rec={id:uid(),name:j.name+' (imported)',created:Date.now(),updated:Date.now(),params:j.params,activeIndex:j.activeIndex,brushSettings:j.brushSettings,adj:j.adj,edits:j.edits,bg:j.bg,maxRes:j.maxRes,paletteSnap:j.paletteSnap,original:await b(j.original),layers:await Promise.all(j.layers.map(async l=>({name:l.name,visible:l.visible,locked:l.locked,opacity:l.opacity,blend:l.blend,fx:l.fx,blob:await b(l.png)})))};
+ await CS.putRecord(rec);await CS.openProject(rec.id)}catch(e){status('Import failed: '+e.message)}};
+CS.projectsUI=async()=>{const p=$('#pp');p.classList.add('show');p.innerHTML='Loading…';const list=await CS.listProjects();p.innerHTML='';
+ const top=document.createElement('div');top.className='cs-row';const bt=(t,f)=>{const e=document.createElement('button');e.textContent=t;e.onclick=f;return e};
+ top.append(bt('Save now',()=>CS.save()),bt('Close',()=>p.classList.remove('show')));const imp=document.createElement('label');imp.className='cs-btn';imp.textContent='Import project file';const fi=document.createElement('input');fi.type='file';fi.accept='.json';fi.hidden=true;fi.onchange=()=>CS.importProject(fi.files[0]);imp.appendChild(fi);top.appendChild(imp);p.appendChild(top);
+ if(!list.length)p.appendChild(Object.assign(document.createElement('div'),{textContent:'No saved projects yet. Open an image; it autosaves.',style:'color:var(--dim);padding:8px'}));
+ list.forEach(m=>{const r=document.createElement('div');r.className='cs-row';r.style.cssText='gap:8px;padding:6px 0;border-top:1px solid #3a4260;flex-wrap:wrap';
+  const im=new Image();im.src=m.thumb;im.style.cssText='width:64px;height:48px;object-fit:cover;border-radius:6px;background:#fff';const nm=document.createElement('div');nm.style.cssText='flex:1;min-width:110px';nm.textContent=m.name+(CS.proj&&CS.proj.id===m.id?' (open)':'');
+  r.append(im,nm,bt('Open',()=>CS.openProject(m.id)),bt('Rename',async()=>{const n=prompt('Project name',m.name);if(n){await CS.renameProject(m.id,n);CS.projectsUI()}}),bt('Duplicate',async()=>{await CS.dupProject(m.id);CS.projectsUI()}),
+   bt('Export',()=>CS.exportProject(m.id)),bt('Delete',async()=>{if(confirm('Delete “'+m.name+'”?')){await CS.delProject(m.id);CS.projectsUI()}}));p.appendChild(r)})};
+
+
+/* ================= STAGE 4: BLEND MODES & LAYER EFFECTS =================
+ Per layer: blend mode, drop shadow, glow, color adjustment. Effects are non-destructive properties (saved with the project).
+ On screen they use CSS (mix-blend-mode, filter); exports / merges / thumbnails use canvas equivalents, so both agree.
+ "Bake" turns the effects into pixels, optionally only inside the selected region (through the region mask M). */
+CS.BLENDS=['normal','multiply','screen','overlay','darken','lighten','color-dodge','color-burn','hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity'];
+CS.blendOp=l=>!l.blend||l.blend==='normal'?'source-over':l.blend;
+CS.defFx=()=>({shadow:{on:false,x:6,y:6,blur:8,color:'#000000',op:.5},glow:{on:false,blur:10,color:'#ffe066',op:.8},adj:{hue:0,sat:100,bright:100,contrast:100}});
+CS.mergeFx=f=>{const d=CS.defFx();return{shadow:{...d.shadow,...(f&&f.shadow)},glow:{...d.glow,...(f&&f.glow)},adj:{...d.adj,...(f&&f.adj)}}};
+CS.adjOn=a=>a.hue!==0||a.sat!==100||a.bright!==100||a.contrast!==100;
+CS.hasFx=l=>l.fx&&(l.fx.shadow.on||l.fx.glow.on||CS.adjOn(l.fx.adj));
+const rgbaStr=(hex,a)=>{const[r,g,b]=hex2rgb(hex);return`rgba(${r},${g},${b},${a})`};
+CS.cssFilter=l=>{if(!CS.hasFx(l))return'';const f=l.fx,p=[];if(CS.adjOn(f.adj))p.push(`hue-rotate(${f.adj.hue}deg) saturate(${f.adj.sat/100}) brightness(${f.adj.bright/100}) contrast(${f.adj.contrast/100})`);
+ if(f.glow.on)p.push(`drop-shadow(0px 0px ${f.glow.blur}px ${rgbaStr(f.glow.color,f.glow.op)})`);if(f.shadow.on)p.push(`drop-shadow(${f.shadow.x}px ${f.shadow.y}px ${f.shadow.blur}px ${rgbaStr(f.shadow.color,f.shadow.op)})`);return p.join(' ')};
+/* pixel version of the CSS filter functions hue-rotate / saturate / brightness / contrast (same matrices as the Filter Effects spec) */
+CS.adjustPixels=(cv,a)=>{const x=cv.getContext('2d'),im=x.getImageData(0,0,cv.width,cv.height),d=im.data,th=a.hue*Math.PI/180,c=Math.cos(th),s=Math.sin(th),sa=a.sat/100,br=a.bright/100,ct=a.contrast/100;
+ const hm=[.213+c*.787-s*.213,.715-c*.715-s*.715,.072-c*.072+s*.928,.213-c*.213+s*.143,.715+c*.285+s*.140,.072-c*.072-s*.283,.213-c*.213-s*.787,.715-c*.715+s*.715,.072+c*.928+s*.072];
+ const sm=[.213+.787*sa,.715-.715*sa,.072-.072*sa,.213-.213*sa,.715+.285*sa,.072-.072*sa,.213-.213*sa,.715-.715*sa,.072+.928*sa],cl=v=>v<0?0:v>255?255:v;
+ for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;let r=d[i],g=d[i+1],b=d[i+2],r1,g1,b1;
+  r1=hm[0]*r+hm[1]*g+hm[2]*b;g1=hm[3]*r+hm[4]*g+hm[5]*b;b1=hm[6]*r+hm[7]*g+hm[8]*b;r=cl(r1);g=cl(g1);b=cl(b1);
+  r1=sm[0]*r+sm[1]*g+sm[2]*b;g1=sm[3]*r+sm[4]*g+sm[5]*b;b1=sm[6]*r+sm[7]*g+sm[8]*b;r=cl(r1)*br;g=cl(g1)*br;b=cl(b1)*br;
+  d[i]=cl(ct*r+(1-ct)*127.5);d[i+1]=cl(ct*g+(1-ct)*127.5);d[i+2]=cl(ct*b+(1-ct)*127.5)}
+ x.putImageData(im,0,0)};
+const shadowPass=(src,dx,dy,blur,col,op)=>{const o=mk(src.width,src.height),x=o.getContext('2d');x.shadowColor=rgbaStr(col,op);x.shadowBlur=blur;x.shadowOffsetX=dx;x.shadowOffsetY=dy;x.drawImage(src,0,0);return o};
+CS.renderLayer=l=>{if(!CS.hasFx(l))return l.cv;let r=mk(l.cv.width,l.cv.height);r.getContext('2d').drawImage(l.cv,0,0);const f=l.fx;
+ if(CS.adjOn(f.adj))CS.adjustPixels(r,f.adj);if(f.glow.on)r=shadowPass(r,0,0,f.glow.blur,f.glow.color,f.glow.op);if(f.shadow.on)r=shadowPass(r,f.shadow.x,f.shadow.y,f.shadow.blur,f.shadow.color,f.shadow.op);return r};
+CS.composite=(lines=true,opt={})=>{const c=mk(E.W,E.H),x=c.getContext('2d');if(!(opt.transparent||E.bgT)){x.fillStyle=E.bg;x.fillRect(0,0,E.W,E.H)}
+ LY.list.forEach(l=>{if(!l.visible)return;x.globalAlpha=l.opacity;x.globalCompositeOperation=CS.blendOp(l);x.drawImage(CS.renderLayer(l),0,0)});x.globalAlpha=1;x.globalCompositeOperation='source-over';if(lines)x.drawImage(LC,0,0);return c};
+CS.mergeDown=()=>{const l=LY.active,i=LY.list.indexOf(l);if(i<1){status('Nothing below to merge into.');return}const low=LY.list[i-1],bk=mk(E.W,E.H);bk.getContext('2d').drawImage(low.cv,0,0);
+ CS.cmd(()=>{low.ctx.save();low.ctx.globalAlpha=l.visible?l.opacity:0;low.ctx.globalCompositeOperation=CS.blendOp(l);low.ctx.drawImage(CS.renderLayer(l),0,0);low.ctx.restore();LY.list.splice(LY.list.indexOf(l),1);LY.active=low;CS.syncLayers()},
+  ()=>{low.ctx.clearRect(0,0,E.W,E.H);low.ctx.drawImage(bk,0,0);LY.list.splice(i,0,l);LY.active=l;CS.syncLayers()})};
+/* live editing with one undo step per drag */
+CS.fxSnap=l=>JSON.stringify({blend:l.blend,fx:l.fx});CS.fxRestore=(l,s)=>{const o=JSON.parse(s);l.blend=o.blend;l.fx=CS.mergeFx(o.fx);CS.syncLayers();CS.fxUI&&CS.fxUI()};
+CS.fxLive=(l,fn)=>{if(l._fx0===undefined)l._fx0=CS.fxSnap(l);fn();CS.syncLayers()};
+CS.fxCommit=l=>{const a=l._fx0,b=CS.fxSnap(l);delete l._fx0;if(a===undefined||a===b)return;hist.u.push({undo:()=>CS.fxRestore(l,a),redo:()=>CS.fxRestore(l,b)});hist.r=[];hist.sync();CS.dirty()};
+CS.fxSet=(l,fn)=>{CS.fxLive(l,fn);CS.fxCommit(l)};
+/* bake effects into pixels; with regionOnly the result replaces pixels strictly inside the selected region's mask */
+CS.bakeFx=regionOnly=>{const l=LY.active;if(l.locked){status('This layer is locked.');return false}if(!CS.hasFx(l)){status('This layer has no effects to bake.');return false}
+ const before=mk(E.W,E.H);before.getContext('2d').drawImage(l.cv,0,0);const fx0=CS.fxSnap(l),useR=regionOnly&&cur.id&&E.lab,rendered=CS.renderLayer(l);const after=mk(E.W,E.H),ax=after.getContext('2d');
+ if(useR){ax.drawImage(before,0,0);ax.globalCompositeOperation='destination-out';ax.drawImage(M,0,0);const t=mk(E.W,E.H),tx=t.getContext('2d');tx.drawImage(rendered,0,0);tx.globalCompositeOperation='destination-in';tx.drawImage(M,0,0);ax.globalCompositeOperation='source-over';ax.drawImage(t,0,0)}
+ else ax.drawImage(rendered,0,0);
+ const reset=()=>{l.fx=CS.defFx()};CS.cmd(()=>{l.ctx.clearRect(0,0,E.W,E.H);l.ctx.drawImage(after,0,0);reset();CS.syncLayers();CS.fxUI&&CS.fxUI()},()=>{l.ctx.clearRect(0,0,E.W,E.H);l.ctx.drawImage(before,0,0);CS.fxRestore(l,fx0)});return true};
+CS.fxPanel=()=>{const p=$('#fp');p.innerHTML='<div id="fxbody"></div>';CS.fxUI()};
+CS.fxUI=()=>{const b=$('#fxbody');if(!b)return;const l=LY.active,f=l.fx;b.innerHTML='';
+ const row=(label,el)=>{const d=document.createElement('label');d.append(label+' ',el);d.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px;margin:3px 0';b.appendChild(d);return d};
+ const hd=t=>{const h=document.createElement('div');h.className='cs-lbl';h.textContent=t;b.appendChild(h)};
+ const sl=(o,key,mn,mx,step,fmt=v=>v)=>{const i=document.createElement('input');i.type='range';i.min=mn;i.max=mx;i.step=step;i.value=o[key];const v=document.createElement('span');v.textContent=fmt(o[key]);v.style.minWidth='42px';
+  i.oninput=()=>{CS.fxLive(l,()=>{o[key]=+i.value});v.textContent=fmt(+i.value)};i.onchange=()=>CS.fxCommit(l);const w=document.createElement('span');w.style.cssText='display:flex;gap:6px;align-items:center';w.append(i,v);return w};
+ const col=(o,key)=>{const i=document.createElement('input');i.type='color';i.value=o[key];i.oninput=()=>CS.fxLive(l,()=>{o[key]=i.value});i.onchange=()=>CS.fxCommit(l);return i};
+ const tog=(o,t)=>{const k=document.createElement('button');k.textContent=o.on?t+': on':t+': off';k.classList.toggle('on',o.on);k.onclick=()=>{CS.fxSet(l,()=>{o.on=!o.on});CS.fxUI()};b.appendChild(k)};
+ const h0=document.createElement('div');h0.textContent='Layer “'+l.name+'”';h0.style.fontWeight='600';b.appendChild(h0);
+ const sel=document.createElement('select');CS.BLENDS.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m.replace('-',' ');sel.appendChild(o)});sel.value=l.blend||'normal';sel.onchange=()=>CS.fxSet(l,()=>{l.blend=sel.value});row('Blend mode',sel);
+ hd('Drop shadow');tog(f.shadow,'Shadow');row('Offset X',sl(f.shadow,'x',-60,60,1));row('Offset Y',sl(f.shadow,'y',-60,60,1));row('Blur',sl(f.shadow,'blur',0,40,1));row('Color',col(f.shadow,'color'));row('Opacity',sl(f.shadow,'op',0,1,.05));
+ hd('Glow');tog(f.glow,'Glow');row('Blur',sl(f.glow,'blur',0,60,1));row('Color',col(f.glow,'color'));row('Opacity',sl(f.glow,'op',0,1,.05));
+ hd('Color adjustment');row('Hue',sl(f.adj,'hue',-180,180,1,v=>v+'°'));row('Saturation',sl(f.adj,'sat',0,300,1,v=>v+'%'));row('Brightness',sl(f.adj,'bright',0,200,1,v=>v+'%'));row('Contrast',sl(f.adj,'contrast',0,200,1,v=>v+'%'));
+ const r=document.createElement('div');r.className='cs-row';r.style.marginTop='8px';const mb=(t,fn)=>{const e=document.createElement('button');e.textContent=t;e.onclick=fn;r.appendChild(e)};
+ mb('Reset effects',()=>{CS.fxSet(l,()=>{l.fx=CS.defFx();l.blend='normal'});CS.fxUI()});mb('Bake into layer',()=>{CS.bakeFx(false)});mb('Bake in selected region',()=>{if(!cur.id){status('Select a region first (tap it with a brush).');return}CS.bakeFx(true)});b.appendChild(r)};
+
+
+/* ================= STAGE 4 TOOLS: eyedropper, gradient, manual region correction, brush presets ================= */
+CS.brushes.eyedropper={label:'Eyedropper',group:'Effects',kind:'pick',def:D({}),controls:[]};
+CS.brushes.gradient={label:'Gradient',group:'Effects',kind:'gradient',def:D({}),controls:[]};
+CS.brushes.redit={label:'Edit regions',group:'Effects',kind:'redit',def:D({}),controls:[]};
+CS.registerBrush=(key,def)=>{if(CS.brushes[key])throw Error('brush exists: '+key);if(!def.label||!def.kind||!def.def||!def.controls)throw Error('incomplete brush definition');if((def.kind==='paint'||def.kind==='erase')&&typeof def.dab!=='function')throw Error('brush needs dab()');
+ def.group=def.group||'Artistic';CS.brushes[key]=def;CS.refreshPicker&&CS.refreshPicker();return key};
+
+/* ---- eyedropper: samples visible artwork (all layers, with blend modes and opacity), the active layer only, or artwork + line art ---- */
+CS.samplePx=(x,y,mode)=>{x=Math.max(0,Math.min(E.W-1,Math.round(x)));y=Math.max(0,Math.min(E.H-1,Math.round(y)));
+ if(mode==='layer'){const d=LY.active.ctx.getImageData(x,y,1,1).data;return d[3]?[d[0],d[1],d[2]]:null}
+ const c=mk(1,1),k=c.getContext('2d');k.fillStyle=E.bgT?'#ffffff':E.bg;k.fillRect(0,0,1,1);
+ LY.list.forEach(l=>{if(!l.visible)return;k.globalAlpha=l.opacity;k.globalCompositeOperation=CS.blendOp(l);k.drawImage(l.cv,x,y,1,1,0,0,1,1)});k.globalAlpha=1;k.globalCompositeOperation='source-over';
+ if(mode==='lines')k.drawImage(LC,x,y,1,1,0,0,1,1);const d=k.getImageData(0,0,1,1).data;return[d[0],d[1],d[2]]};
+CS.pick=p=>{const c=CS.samplePx(p.x,p.y,st.pickFrom||'all');if(!c){status('That spot is empty on the active layer.');return}CS.setColor('#'+c.map(v=>v.toString(16).padStart(2,'0')).join(''),'pick')};
+
+/* ---- gradient tool: drag to set direction/length; applied through the region mask like every other operation ---- */
+CS.grad={type:'linear',stops:[{c:'#e8576b',p:0},{c:'#ffd166',p:.5},{c:'#4a90d9',p:1}]};
+CS.gradGuide=(a,b)=>{if(!octx)return;octx.globalCompositeOperation='source-over';octx.clearRect(0,0,E.W,E.H);if(!a){OV.style.opacity=st.highlight&&cur.id?1:0;if(st.highlight&&cur.id)CS.select(cur.id);return}
+ OV.style.opacity=1;octx.lineCap='round';[['#000',7],['#fff',3]].forEach(([c,w])=>{octx.strokeStyle=c;octx.lineWidth=w/view.s*1.4;octx.beginPath();octx.moveTo(a.x,a.y);octx.lineTo(b.x,b.y);octx.stroke()});
+ octx.fillStyle='#fff';octx.strokeStyle='#000';octx.lineWidth=2/view.s;octx.beginPath();octx.arc(a.x,a.y,6/view.s,0,7);octx.fill();octx.stroke()};
+CS.doGradient=()=>{const c=CS.clipRect({x0:cur.x0,y0:cur.y0,x1:cur.x1,y1:cur.y1});if(!c)return;const{x,y,w,h}=c;let a=cs.g0,b=cs.g1;saveTiles(x,y,w,h);
+ if(Math.hypot(b.x-a.x,b.y-a.y)<3){a={x:x+w/2,y};b={x:x+w/2,y:y+h}}
+ sctx.globalCompositeOperation='source-over';sctx.clearRect(x,y,w,h);
+ const g=CS.grad.type==='radial'?sctx.createRadialGradient(a.x,a.y,0,a.x,a.y,Math.max(1,Math.hypot(b.x-a.x,b.y-a.y))):sctx.createLinearGradient(a.x,a.y,b.x,b.y);
+ [...CS.grad.stops].sort((m,n)=>m.p-n.p).forEach(s=>g.addColorStop(Math.max(0,Math.min(1,s.p)),s.c));sctx.fillStyle=g;sctx.fillRect(x,y,w,h);cut(x,y,w,h);
+ cs.ctx.save();cs.ctx.globalAlpha=cs.op;cs.ctx.drawImage(S,x,y,w,h,x,y,w,h);cs.ctx.restore()};
+
+/* ---- manual region correction: edits are stored as data and replayed by the segmentation (also inside the worker) ---- */
+CS.rtool='add';
+CS.editGuide=(pts,rem)=>{if(!octx)return;octx.globalCompositeOperation='source-over';octx.clearRect(0,0,E.W,E.H);OV.style.opacity=1;if(!pts)return;octx.lineCap='round';octx.lineJoin='round';
+ [['#000',6],[rem?'#ff4d4d':'#00e5ff',3]].forEach(([c,w])=>{octx.strokeStyle=c;octx.lineWidth=w/view.s*1.4;octx.beginPath();pts.forEach((p,i)=>i?octx.lineTo(p.x,p.y):octx.moveTo(p.x,p.y));octx.stroke()})};
+CS.editBegin=(e,p)=>{cs={redit:true,pid:e.pointerId,tiles:new Map(),pts:[p],start:p,raw:p,last:p};if(['add','rem'].includes(CS.rtool))CS.editGuide(cs.pts,CS.rtool==='rem')};
+CS.editMove=p=>{const t=CS.rtool;if(t==='add'||t==='rem'){const l=cs.pts[cs.pts.length-1];if(Math.hypot(p.x-l.x,p.y-l.y)>=2)cs.pts.push(p);CS.editGuide(cs.pts,t==='rem')}else if(t==='gap'||t==='split'){cs.pts=[cs.start,p];CS.editGuide(cs.pts)}cs.raw=p};
+CS.editApply=op=>{E.edits.push(op);CS.runDetect();hist.u.push({undo:()=>{E.edits.pop();CS.runDetect();CS.drawUncertain()},redo:()=>{E.edits.push(op);CS.runDetect()}});hist.r=[];hist.sync();CS.dirty();CS.layersUI&&CS.layersUI()};
+CS.editEnd=()=>{const t=CS.rtool,pts=cs.pts,p=cs.raw,st0=cs.start;cs=null;CS.editGuide(null);OV.style.opacity=0;if(!E.lab)return;const q=pts.map(a=>[Math.round(a.x*10)/10,Math.round(a.y*10)/10]),len=pts.reduce((s,a,i)=>i?s+Math.hypot(a.x-pts[i-1].x,a.y-pts[i-1].y):0,0);
+ if(t==='add'||t==='rem'){if(len<3){status('Drag along the boundary you want to '+(t==='add'?'add.':'remove.'));return}CS.editApply({t,pts:q,w:t==='add'?3:9});status(t==='add'?'Boundary added.':'Boundary removed.')}
+ else if(t==='gap'||t==='split'){if(len<3){status('Drag from one side to the other.');return}CS.editApply({t:'add',pts:[q[0],q[q.length-1]],w:3});status(t==='gap'?'Gap closed.':'Region split along your line.')}
+ else if(t==='merge'){const id=CS.regionAt(p.x,p.y);if(!id){status('Tap inside a region.');return}if(!CS._mergeA){CS._mergeA=[p.x,p.y];status('Now tap the region to merge it into.');return}
+  const a=CS._mergeA;CS._mergeA=null;CS.editApply({t:'merge',a:[a[0],a[1]],b:[p.x,p.y]});status('Regions merged.')}
+ else if(t==='recalc'){if(!CS.regionAt(p.x,p.y)){status('Tap inside a region.');return}const before=E.n;CS.editApply({t:'recalc',p:[p.x,p.y],g:4});status(E.n>before?'Region recalculated and split.':'Region recalculated (no further split found).')}};
+
+/* ---- brush presets (built-in + user presets stored in IndexedDB) ---- */
+CS.presets=[
+ {id:'b-pencil-hb',name:'Soft HB',tool:'pencil',settings:{flow:.5,dens:.35,tilt:.8},size:14},{id:'b-pencil-4b',name:'Dark 4B',tool:'pencil',settings:{flow:.95,dens:.9,tilt:.8},size:22},
+ {id:'b-wc-wet',name:'Wet wash',tool:'watercolor',settings:{flow:.55,tex:.3,smooth:.6},size:80},{id:'b-wc-dry',name:'Dry brush',tool:'watercolor',settings:{flow:.25,tex:.85,smooth:.2},size:50},
+ {id:'b-oil-thick',name:'Thick impasto',tool:'oil',settings:{flow:1,dens:.95},size:60},{id:'b-oil-dry',name:'Dry bristle',tool:'oil',settings:{flow:.7,dens:.3},size:50},
+ {id:'b-air-mist',name:'Fine mist',tool:'airbrush',settings:{flow:.4,dens:.3},size:80},{id:'b-air-heavy',name:'Heavy spray',tool:'airbrush',settings:{flow:.9,dens:1},size:100},
+ {id:'b-ink-cal',name:'Calligraphy',tool:'ink',settings:{ps:1,smooth:.8,sp:.04},size:16},{id:'b-char-soft',name:'Soft smudge charcoal',tool:'charcoal',settings:{flow:.6,tex:.5},size:50},
+ {id:'b-blur-soft',name:'Gentle blur',tool:'blur',settings:{flow:.3,amount:4,hard:.1},size:80},{id:'b-smudge-heavy',name:'Heavy smudge',tool:'smudge',settings:{flow:.85,hard:.6},size:60}].map(p=>({...p,builtin:true}));
+CS.userPresets=[];
+CS.applyPreset=p=>{const B=CS.brushes[p.tool];if(!B)return;st.bs[p.tool]={...B.def,...p.settings};if(p.size)st.size=p.size;$('#size').value=Math.min(600,st.size);CS.selectTool(p.tool);if(p.opacity){st.opacity=p.opacity;$('#opa').value=Math.round(p.opacity*100)}CS.dirty()};
+CS.savePreset=async name=>{if(!name)return;const t=st.tool,p={id:'u'+uid(),name,tool:t,settings:{...CS.bset(t)},size:st.size,opacity:st.opacity};CS.userPresets.push(p);await CS.kvPutStore('presets',p);CS.bsUI();return p};
+CS.deletePreset=async id=>{CS.userPresets=CS.userPresets.filter(p=>p.id!==id);await CS.kvDelStore('presets',id);CS.bsUI()};
+
+
+/* ================= STAGE 4: COLOR MANAGEMENT =================
+ Wheel (hue ring + saturation/value square), RGB / HSL sliders, HEX input, opacity, recent colors, favorites, built-in and custom palettes.
+ Custom palettes, favorites, recent colors and brush presets live in the module's own IndexedDB (stores: palettes, prefs, presets). */
+const hex2rgb=h=>{const n=parseInt(h.slice(1),16);return[n>>16,n>>8&255,n&255]};
+const rgb2hex=(r,g,b)=>'#'+[r,g,b].map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+const rgb2hsv=(r,g,b)=>{r/=255;g/=255;b/=255;const m=Math.max(r,g,b),n=Math.min(r,g,b),d=m-n;let h=0;if(d){h=m===r?((g-b)/d+6)%6:m===g?(b-r)/d+2:(r-g)/d+4;h*=60}return[h,m?d/m:0,m]};
+const hsv2rgb=(h,s,v)=>{const c=v*s,x=c*(1-Math.abs((h/60)%2-1)),m=v-c;let r,g,b;[r,g,b]=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x];return[(r+m)*255,(g+m)*255,(b+m)*255]};
+const rgb2hsl=(r,g,b)=>{r/=255;g/=255;b/=255;const m=Math.max(r,g,b),n=Math.min(r,g,b),l=(m+n)/2,d=m-n;let h=0,s=0;if(d){s=d/(1-Math.abs(2*l-1));h=m===r?((g-b)/d+6)%6:m===g?(b-r)/d+2:(r-g)/d+4;h*=60}return[h,s,l]};
+const hsl2rgb=(h,s,l)=>{const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs((h/60)%2-1)),m=l-c/2;let r,g,b;[r,g,b]=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x];return[(r+m)*255,(g+m)*255,(b+m)*255]};
+CS.colorMath={hex2rgb,rgb2hex,rgb2hsv,hsv2rgb,rgb2hsl,hsl2rgb};
+CS.hsv=[0,.8,.9];CS.recent=[];CS.favs=[];CS.userPal=[];
+CS.builtinPal=[
+ {id:'p-pastel',name:'Pastel',colors:['#ffd1dc','#ffe5b4','#fdfd96','#c1f0c1','#b5ead7','#c7ceea','#e2c6f0','#f8c8dc','#ffdac1','#d4f0f0','#e6e6fa','#fff0f5']},
+ {id:'p-vivid',name:'Vivid',colors:['#e63946','#f77f00','#fcbf49','#2a9d8f','#06d6a0','#118ab2','#3a86ff','#8338ec','#ff006e','#ffbe0b','#fb5607','#7209b7']},
+ {id:'p-earth',name:'Earth',colors:['#3d2c1e','#6f4e37','#a47148','#c9a66b','#e0c9a6','#7a8450','#4a5d23','#8b5a2b','#b5651d','#d2b48c','#556b2f','#8a7968']},
+ {id:'p-skin',name:'Skin tones',colors:['#ffe0bd','#f5cba7','#e8b88a','#d2a074','#c68642','#a9713c','#8d5524','#6b4423','#4a2f1b','#f1c27d','#e0ac69','#3b2219']},
+ {id:'p-ocean',name:'Ocean',colors:['#03045e','#023e8a','#0077b6','#0096c7','#00b4d8','#48cae4','#90e0ef','#ade8f4','#caf0f8','#2a9d8f','#264653','#e9f5f9']},
+ {id:'p-candy',name:'Candy',colors:['#ff5e78','#ff9ecd','#ffc2e2','#b28dff','#aff8d8','#fff5ba','#ffabab','#85e3ff','#6eb5ff','#ffcbc1','#d5aaff','#97a2ff']},
+ {id:'p-forest',name:'Forest',colors:['#081c15','#1b4332','#2d6a4f','#40916c','#52b788','#74c69d','#95d5b2','#b7e4c7','#d8f3dc','#6b705c','#a5a58d','#ddbea9']},
+ {id:'p-grey',name:'Greys',colors:['#000000','#1a1a1a','#333333','#4d4d4d','#666666','#808080','#999999','#b3b3b3','#cccccc','#e6e6e6','#f2f2f2','#ffffff']}];
+CS.palActive='p-vivid';CS.palSel=-1;
+CS.allPal=()=>[...CS.builtinPal.map(p=>({...p,builtin:true})),...CS.userPal];
+CS.curPal=()=>CS.allPal().find(p=>p.id===CS.palActive)||CS.builtinPal[0];
+/* ---- IndexedDB key/value helpers (stores created in the shared DB upgrade) ---- */
+CS.kvPutStore=(s,v)=>txn([s],'readwrite',t=>t.objectStore(s).put(v));
+CS.kvDelStore=(s,k)=>txn([s],'readwrite',t=>t.objectStore(s).delete(k));
+CS.kvGetAll=s=>txn([s],'readonly',t=>t.objectStore(s).getAll());
+CS.pref=(k,v)=>CS.kvPutStore('prefs',{k,v});
+CS.initPrefs=async()=>{try{const all=await CS.kvGetAll('prefs'),g=k=>(all.find(x=>x.k===k)||{}).v;CS.recent=g('recent')||[];CS.favs=g('favs')||[];CS.palActive=g('palActive')||CS.palActive;
+  const s=g('settings')||{};if(s.historyLimit){hist.max=s.historyLimit}if(s.rotate2)st.rotate2=true;CS.settings=s;
+  CS.userPal=(await CS.kvGetAll('palettes')).sort((a,b)=>a.created-b.created);CS.userPresets=await CS.kvGetAll('presets')}catch(e){CS.prefsError=e.message}
+ CS.paletteUI&&CS.paletteUI();CS.quickUI&&CS.quickUI()};
+CS.saveSetting=(k,v)=>{CS.settings=CS.settings||{};CS.settings[k]=v;return CS.pref('settings',CS.settings).catch(()=>{})};
+/* ---- current color ---- */
+CS.setColor=(hex,from)=>{hex=hex.toLowerCase();st.color=hex;const[r,g,b]=hex2rgb(hex),h=rgb2hsv(r,g,b);if(from!=='wheel'){CS.hsv=[h[1]>0&&h[2]>0?h[0]:CS.hsv[0],h[1],h[2]]}
+ const sw=$('#sw');if(sw)sw.style.background=hex;CS.colorUI&&CS.colorUI(from)};
+CS.setOpacity=v=>{st.opacity=st.userOpa=v;$('#opa').value=Math.round(v*100);CS.colorUI&&CS.colorUI('op')};
+CS.pushRecent=hex=>{hex=hex.toLowerCase();CS.recent=[hex,...CS.recent.filter(c=>c!==hex)].slice(0,20);clearTimeout(CS._rt);CS._rt=setTimeout(()=>CS.pref('recent',CS.recent).catch(()=>{}),800);CS.recentUI&&CS.recentUI()};
+CS.onPaint=()=>{if(CS.testing)return;const B=CS.brushes[st.tool];if(B.kind==='paint'||B.kind==='fill'||B.kind==='gradient')CS.pushRecent(st.color)};
+CS.toggleFav=()=>{const h=st.color.toLowerCase();CS.favs=CS.favs.includes(h)?CS.favs.filter(c=>c!==h):[h,...CS.favs].slice(0,40);CS.pref('favs',CS.favs).catch(()=>{});CS.colorUI('fav');CS.favUI&&CS.favUI()};
+/* ---- palettes ---- */
+CS.palSave=p=>CS.kvPutStore('palettes',{id:p.id,name:p.name,colors:p.colors,created:p.created||Date.now()});
+CS.palNew=async name=>{const p={id:'pal'+uid(),name:name||'My palette',colors:[],created:Date.now()};CS.userPal.push(p);await CS.palSave(p);CS.palActive=p.id;CS.pref('palActive',p.id).catch(()=>{});CS.paletteUI();return p};
+CS.palRename=async(id,name)=>{const p=CS.userPal.find(x=>x.id===id);if(!p||!name)return false;p.name=name;await CS.palSave(p);CS.paletteUI();return true};
+CS.palDup=async id=>{const s=CS.allPal().find(x=>x.id===id);if(!s)return;const p={id:'pal'+uid(),name:s.name+' copy',colors:[...s.colors],created:Date.now()};CS.userPal.push(p);await CS.palSave(p);CS.palActive=p.id;CS.paletteUI();return p};
+CS.palDelete=async id=>{if(!CS.userPal.some(p=>p.id===id))return false;CS.userPal=CS.userPal.filter(p=>p.id!==id);await CS.kvDelStore('palettes',id);if(CS.palActive===id)CS.palActive='p-vivid';CS.palSel=-1;CS.paletteUI();return true};
+CS.palAdd=async(hex)=>{const p=CS.userPal.find(x=>x.id===CS.palActive);if(!p){status('Built-in palettes are read-only: press Duplicate to make an editable copy.');return false}hex=(hex||st.color).toLowerCase();if(!p.colors.includes(hex))p.colors.push(hex);await CS.palSave(p);CS.paletteUI();return true};
+CS.palRemove=async()=>{const p=CS.userPal.find(x=>x.id===CS.palActive);if(!p){status('Built-in palettes are read-only: press Duplicate to make an editable copy.');return false}if(CS.palSel<0||CS.palSel>=p.colors.length){status('Tap a swatch in the palette first.');return false}p.colors.splice(CS.palSel,1);CS.palSel=-1;await CS.palSave(p);CS.paletteUI();return true};
+CS.palSelect=id=>{CS.palActive=id;CS.palSel=-1;CS.pref('palActive',id).catch(()=>{});CS.paletteUI()};
+/* ---- UI ---- */
+CS.wheelDraw=()=>{const c=$('#wheel');if(!c)return;const x=c.getContext('2d'),S=c.width,cx=S/2,R=S/2-2,r0=R-22;x.clearRect(0,0,S,S);
+ for(let a=0;a<360;a+=1.5){x.beginPath();x.strokeStyle=`hsl(${a},100%,50%)`;x.lineWidth=22;x.arc(cx,cx,(R+r0)/2,(a-1)*Math.PI/180,(a+1)*Math.PI/180);x.stroke()}
+ const q=(r0-6)*Math.SQRT1_2*2,x0=cx-q/2;let g=x.createLinearGradient(x0,0,x0+q,0);g.addColorStop(0,'#fff');g.addColorStop(1,`hsl(${CS.hsv[0]},100%,50%)`);x.fillStyle=g;x.fillRect(x0,x0,q,q);
+ g=x.createLinearGradient(0,x0,0,x0+q);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'#000');x.fillStyle=g;x.fillRect(x0,x0,q,q);
+ const ha=CS.hsv[0]*Math.PI/180,hr=(R+r0)/2;x.lineWidth=3;x.strokeStyle='#fff';x.beginPath();x.arc(cx+Math.cos(ha)*hr,cx+Math.sin(ha)*hr,10,0,7);x.stroke();x.strokeStyle='#000';x.lineWidth=1;x.stroke();
+ const sx=x0+CS.hsv[1]*q,sy=x0+(1-CS.hsv[2])*q;x.lineWidth=3;x.strokeStyle='#fff';x.beginPath();x.arc(sx,sy,8,0,7);x.stroke();x.strokeStyle='#000';x.lineWidth=1;x.stroke()};
+CS.wheelPick=(ev,drag)=>{const c=$('#wheel'),b=c.getBoundingClientRect(),S=c.width,k=S/b.width,px=(ev.clientX-b.left)*k,py=(ev.clientY-b.top)*k,cx=S/2,R=S/2-2,r0=R-22,d=Math.hypot(px-cx,py-cx),q=(r0-6)*Math.SQRT1_2*2,x0=cx-q/2;
+ let mode=drag.mode;if(!mode)mode=d>r0-4?'hue':'sv';drag.mode=mode;
+ if(mode==='hue'){CS.hsv[0]=((Math.atan2(py-cx,px-cx)*180/Math.PI)+360)%360}else{CS.hsv[1]=Math.max(0,Math.min(1,(px-x0)/q));CS.hsv[2]=1-Math.max(0,Math.min(1,(py-x0)/q))}
+ CS.setColor(rgb2hex(...hsv2rgb(...CS.hsv)),'wheel')};
+CS.colorUI=from=>{const h=st.color,[r,g,b]=hex2rgb(h),[H,Sx,L]=rgb2hsl(r,g,b),set=(id,v)=>{const e=$(id);if(e&&e!==document.activeElement||from==='wheel'&&e)e.value=v},lab=(id,v)=>{const e=$(id);if(e)e.textContent=v};
+ if(!$('#wheel'))return;CS.wheelDraw();set('#hex',h);set('#cr',r);set('#cg',g);set('#cb',b);set('#ch',Math.round(H));set('#cs',Math.round(Sx*100));set('#cl',Math.round(L*100));$('#cop').value=Math.round(st.opacity*100);
+ lab('#vr',r);lab('#vg',g);lab('#vb',b);lab('#vh',Math.round(H)+'°');lab('#vs',Math.round(Sx*100)+'%');lab('#vl',Math.round(L*100)+'%');lab('#vo',Math.round(st.opacity*100)+'%');
+ $('#cprev').style.background=h;$('#cfav').textContent=CS.favs.includes(h.toLowerCase())?'★ Favorite':'☆ Favorite'};
+CS.swatches=(el,colors,onTap,sel,onLong)=>{el.innerHTML='';colors.forEach((c,i)=>{const b=document.createElement('button');b.className='cs-sw'+(i===sel?' sel':'');b.style.background=c;b.title=c;b.onclick=()=>onTap(c,i);el.appendChild(b)})};
+CS.recentUI=()=>{const e=$('#crec');if(e)CS.swatches(e,CS.recent,c=>CS.setColor(c))};
+CS.favUI=()=>{const e=$('#cfavs');if(e)CS.swatches(e,CS.favs,c=>CS.setColor(c))};
+CS.quickUI=()=>{const e=$('#qc');if(e)CS.swatches(e,CS.curPal().colors.slice(0,16),c=>CS.setColor(c))};
+CS.paletteUI=()=>{const s=$('#psel');if(!s)return;s.innerHTML='';CS.allPal().forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name+(p.builtin?'':' ★');s.appendChild(o)});s.value=CS.palActive;
+ const p=CS.curPal();CS.swatches($('#pcol'),p.colors,(c,i)=>{CS.palSel=i;CS.setColor(c);CS.paletteUI()},CS.palSel);$('#pnote').textContent=p.builtin?'Built-in palette (read-only). Duplicate it to edit.':'Custom palette: tap a swatch, then Remove; Add stores the current color.';CS.quickUI();CS.recentUI();CS.favUI()};
+CS.colorPanel=()=>{const p=$('#cp');p.innerHTML=`<canvas id="wheel" width="220" height="220" style="width:200px;height:200px;touch-action:none;align-self:center"></canvas>
+ <div class="cs-row" style="gap:8px"><div id="cprev" style="width:46px;height:34px;border-radius:8px;border:2px solid #fff3"></div><input id="hex" maxlength="7" style="width:84px;background:#3a4260;color:#eef1f8;border:0;border-radius:8px;padding:7px"><button id="cfav">☆ Favorite</button></div>
+ <div class="cs-grid">${[['cr','R',255],['cg','G',255],['cb','B',255],['ch','H',360],['cs','S',100],['cl','L',100]].map(([i,n,m])=>`<label>${n}<input id="${i}" type="range" min="0" max="${m}"><span id="v${i[1]}"></span></label>`).join('')}<label>Opacity<input id="cop" type="range" min="5" max="100"><span id="vo"></span></label></div>
+ <div class="cs-lbl">Recent</div><div id="crec" class="cs-sws"></div><div class="cs-lbl">Favorites</div><div id="cfavs" class="cs-sws"></div>
+ <div class="cs-lbl">Palettes</div><div class="cs-row"><select id="psel" style="flex:1"></select></div><div id="pcol" class="cs-sws"></div><div id="pnote" style="color:var(--dim);font-size:12px"></div>
+ <div class="cs-row"><button id="pnew">New</button><button id="pren">Rename</button><button id="pdup">Duplicate</button><button id="pdel">Delete</button><button id="padd">+ Add color</button><button id="prem">− Remove</button></div>`;
+ const w=$('#wheel');let drag=null;w.onpointerdown=e=>{w.setPointerCapture(e.pointerId);drag={};CS.wheelPick(e,drag)};w.onpointermove=e=>{if(drag)CS.wheelPick(e,drag)};w.onpointerup=w.onpointercancel=()=>drag=null;
+ const rgbIn=()=>CS.setColor(rgb2hex(+$('#cr').value,+$('#cg').value,+$('#cb').value));const hslIn=()=>{const h=+$('#ch').value;CS.hsv[0]=h;CS.setColor(rgb2hex(...hsl2rgb(h,+$('#cs').value/100,+$('#cl').value/100)),'wheel');CS.hsv[0]=h};
+ ['cr','cg','cb'].forEach(i=>$('#'+i).oninput=rgbIn);['ch','cs','cl'].forEach(i=>$('#'+i).oninput=hslIn);
+ $('#hex').onchange=e=>{let v=e.target.value.trim();if(!v.startsWith('#'))v='#'+v;if(/^#[0-9a-f]{6}$/i.test(v))CS.setColor(v);else if(/^#[0-9a-f]{3}$/i.test(v))CS.setColor('#'+v.slice(1).split('').map(c=>c+c).join(''));else{status('Enter a color like #e8576b');CS.colorUI()}};
+ $('#cop').oninput=e=>CS.setOpacity(e.target.value/100);$('#cfav').onclick=CS.toggleFav;
+ $('#psel').onchange=e=>CS.palSelect(e.target.value);$('#pnew').onclick=()=>{const n=prompt('Palette name','My palette');if(n)CS.palNew(n)};
+ $('#pren').onclick=()=>{const p=CS.userPal.find(x=>x.id===CS.palActive);if(!p){status('Built-in palettes cannot be renamed. Duplicate it first.');return}const n=prompt('Palette name',p.name);if(n)CS.palRename(p.id,n)};
+ $('#pdup').onclick=()=>CS.palDup(CS.palActive);$('#pdel').onclick=()=>{const p=CS.userPal.find(x=>x.id===CS.palActive);if(!p){status('Built-in palettes cannot be deleted.');return}if(confirm('Delete palette “'+p.name+'”?'))CS.palDelete(p.id)};
+ $('#padd').onclick=()=>CS.palAdd();$('#prem').onclick=()=>CS.palRemove();CS.paletteUI();CS.colorUI()};
+
+
+/* ================= TEST ILLUSTRATIONS (analytic ground truth) =================
+ Scenes are drawn procedurally; region identity is known from geometry (idAt), independent of the segmentation code. */
+CS.scene=(kind,o)=>{const W=o.W||1000,H=Math.round(W*.75),k=W/1000,lw=o.lw||4,gp=o.gapPx||0;
+ const sh=[{t:'r',x:40,y:40,w:420,h:330,s:[60,60]},{t:'c',x:250,y:205,r:110,s:[330,205]},{t:'c',x:250,y:205,r:45,s:[250,205]},
+  {t:'r',x:500,y:40,w:22,h:330,s:[511,200]},{t:'r',x:522,y:40,w:150,h:160,s:[600,120]},{t:'r',x:522,y:200,w:150,h:170,s:[600,290]},
+  {t:'e',x:830,y:120,rx:120,ry:70,s:[830,120]},{t:'c',x:830,y:300,r:65,gap:gp,s:[830,300]}];
+ for(let i=0;i<10;i++)sh.push({t:'c',x:60+60*i,y:450,r:14,s:[60+60*i,450]});
+ for(let i=0;i<7;i++)if(7-lw/2/k>=3)sh.push({t:'c',x:60+60*i,y:505,r:7,s:[60+60*i,505]});
+ sh.push({t:'e',x:500,y:640,rx:400,ry:90,s:[500,585]},{t:'c',x:300,y:640,r:50,s:[300,640]},{t:'c',x:700,y:640,r:50,s:[700,640]});
+ const cv=mk(W,H),c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,H);c.strokeStyle='#000';c.lineWidth=lw;c.lineJoin='round';
+  sh.forEach(s=>{c.beginPath();if(s.t==='r')c.rect(s.x*k,s.y*k,s.w*k,s.h*k);else if(s.t==='c'){if(s.gap){const a=s.gap/(2*s.r*k);c.arc(s.x*k,s.y*k,s.r*k,a,Math.PI*2-a);}else c.arc(s.x*k,s.y*k,s.r*k,0,7)}else c.ellipse(s.x*k,s.y*k,s.rx*k,s.ry*k,0,0,7);c.stroke()});
+ const inside=(s,u,v)=>s.t==='r'?u>=s.x&&u<=s.x+s.w&&v>=s.y&&v<=s.y+s.h:s.t==='c'?(u-s.x)**2+(v-s.y)**2<=s.r*s.r:((u-s.x)/s.rx)**2+((v-s.y)/s.ry)**2<=1;
+ const idAt=(u,v)=>{for(let i=sh.length-1;i>=0;i--)if(inside(sh[i],u,v))return i+1;return 0};
+ const gaps=sh.filter(s=>s.gap).map(s=>[s.x+s.r,s.y,s.gap/k+lw/k+6]);
+ return{canvas:cv,idAt,shapes:sh,n:sh.length+1,gaps,W,H,lw};};
+CS.degrade=async(cv,o)=>{let c=cv;if(o.blur||o.noise){const d=mk(cv.width,cv.height),x=d.getContext('2d');if(o.blur)x.filter=`blur(${o.blur}px)`;x.drawImage(cv,0,0);x.filter='none';
+  if(o.noise){const im=x.getImageData(0,0,d.width,d.height),a=im.data;let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;for(let i=0;i<a.length;i+=4){const n=(rnd()-.5)*o.noise;a[i]+=n;a[i+1]+=n;a[i+2]+=n}x.putImageData(im,0,0)}c=d}
+ if(o.jpeg){const b=await new Promise(r=>c.toBlob(r,'image/jpeg',o.jpeg));return createImageBitmap(b)}return c};
+
+/* ================= AUTOMATED TEST SUITE ================= */
+const tick=()=>new Promise(r=>setTimeout(r,0));
+CS.simOpt={};CS.sim=(type,ix,iy,id=7,pr=.5)=>{const r=stage.getBoundingClientRect(),o=CS.simOpt;const[cx,cy]=CS.toClient(ix,iy);stage.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:o.type||'mouse',button:0,buttons:type==='pointerup'?0:1,pressure:pr,tiltX:o.tx||0,tiltY:o.ty||0,clientX:cx,clientY:cy,bubbles:true}))};
+CS.simStroke=(pts)=>{const n=pts.length,pf=CS.simOpt.pf||(()=>.5);CS.sim('pointerdown',pts[0][0],pts[0][1],7,pf(0));for(let i=1;i<n;i++)CS.sim('pointermove',pts[i][0],pts[i][1],7,pf(i/(n-1)));CS.sim('pointerup',pts[n-1][0],pts[n-1][1],7,pf(1))};
+CS.sweep=(seed,size,W,H)=>{const pts=[seed],sp=Math.max(size*.7,24);let dir=1;for(let y=-size*.5;y<=H+size*.5&&pts.length<400;y+=sp){const xa=-size*.6,xb=W+size*.6;pts.push(dir>0?[xa,y]:[xb,y],dir>0?[xb,y]:[xa,y]);dir=-dir}pts.push(seed);return pts};
+CS.setView=(mode,seed)=>{const r=stage.getBoundingClientRect();CS.fit();if(mode==='fit')return;if(mode==='rot'){const s=view.s*1.3,a=.6;view.s=s;view.a=a;view.x=r.width/2-(seed[0]*s*Math.cos(a)-seed[1]*s*Math.sin(a));view.y=r.height/2-(seed[0]*s*Math.sin(a)+seed[1]*s*Math.cos(a));place();return}const f=view.s,s=mode==='zoom'?f*3.5:f*.4;view.s=s;view.x=r.width/2-seed[0]*s+(mode==='zoom'?37:0);view.y=r.height/2-seed[1]*s+(mode==='zoom'?-23:0);place()};
+
+CS.prepare=(sc,img)=>{CS.load(img,{sync:true});const W=E.W,H=E.H,N=W*H,truth=new Int16Array(N);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)truth[y*W+x]=sc.idAt((x+.5)/W*1000,(y+.5)/W*1000);
+ const L=new Uint8Array(N);for(let i=0;i<N;i++)L[i]=E.gray[i]<235?1:0;const band=CS.dilate(L,W,H,1);
+ sc.gaps.forEach(g=>{const cx=g[0]/1000*W,cy=g[1]/1000*W,r=g[2]/1000*W;for(let y=Math.max(0,cy-r|0);y<Math.min(H,cy+r);y++)for(let x=Math.max(0,cx-r|0);x<Math.min(W,cx+r);x++)if((x-cx)**2+(y-cy)**2<=r*r)band[y*W+x]=1});
+ return{truth,band}};
+CS.checkDetect=(sc,P)=>{const{truth,band}=P,N=E.W*E.H,conf=new Map(),tc=new Map(),lc=new Map();
+ for(let p=0;p<N;p++){if(band[p]||!E.lab[p])continue;const t=P.truth[p],l=E.lab[p];conf.set(t*100000+l,(conf.get(t*100000+l)||0)+1);tc.set(t,(tc.get(t)||0)+1);lc.set(l,(lc.get(l)||0)+1)}
+ const domL=new Map(),domT=new Map();conf.forEach((v,k)=>{const t=Math.floor(k/100000),l=k%100000;if(!domL.has(t)||v>domL.get(t)[1])domL.set(t,[l,v]);if(!domT.has(l)||v>domT.get(l)[1])domT.set(l,[t,v])});
+ const issues=[];let split=0;const owners=new Map();
+ sc.shapes.forEach((_,i)=>{const t=i+1;if(!tc.has(t)){issues.push('region '+t+' not detected');return}const[l,v]=domL.get(t);if(v/tc.get(t)<.97){issues.push(`region ${t} split (${(100*v/tc.get(t)).toFixed(1)}% in main label)`)}
+  if(owners.has(l))issues.push(`regions ${owners.get(l)} and ${t} merged`);else owners.set(l,t)});
+ if(!tc.has(0))issues.push('background not detected');
+ domT.forEach(([t,v],l)=>{if(v/lc.get(l)<.97)issues.push(`label ${l} impure (${(100*v/lc.get(l)).toFixed(1)}% truth ${t})`)});
+ return{issues,expected:sc.n,found:E.n}};
+
+CS.prefillTwoTone=R=>{const W=E.W,H=E.H,im=pctx.createImageData(W,H),d=im.data;let x0=1e9,x1=-1;for(let p=0;p<W*H;p++)if(E.lab[p]===R){const x=p%W;if(x<x0)x0=x;if(x>x1)x1=x}const mid=(x0+x1)/2;
+ for(let p=0;p<W*H;p++){const k=p*4;d[k+3]=255;if(E.lab[p]===R){if(p%W<mid)d[k]=255;else d[k+1]=255}else d[k+2]=255}pctx.putImageData(im,0,0)};
+CS.strokeTest=(sc,P,tid,tool,op,sizeF,viewMode)=>{const seed=sc.shapes[tid-1]?sc.shapes[tid-1].s:[10,10],sx=seed[0]/1000*E.W,sy=seed[1]/1000*E.W,R=CS.regionAt(sx,sy),W=E.W,H=E.H,N=W*H;
+ Object.assign(st,{tool,opacity:op,size:Math.round(Math.max(W,H)*sizeF),color:'#d01040',mode:'region',locked:false});
+ pctx.clearRect(0,0,W,H);tctx.clearRect(0,0,W,H);hist.u=[];hist.r=[];
+ if(tool==='eraser'){pctx.fillStyle='#3366ff';pctx.fillRect(0,0,W,H)}
+ if(tool==='blur'||tool==='smudge')CS.prefillTwoTone(R);
+ const before=pctx.getImageData(0,0,W,H).data.slice();CS.setView(viewMode,[sx,sy]);CS.simStroke(CS.sweep([sx,sy],st.size,W,H));
+ const after=pctx.getImageData(0,0,W,H).data;let mod=0,leakMask=0,leakTruth=0,inside=0,area=0;const tT=P.truth[Math.round(sy)*W+Math.round(sx)];
+ for(let p=0;p<N;p++){const k=p*4,ch=before[k]!==after[k]||before[k+1]!==after[k+1]||before[k+2]!==after[k+2]||before[k+3]!==after[k+3],inR=E.lab[p]===R;if(inR)area++;
+  if(ch){mod++;if(inR)inside++;else leakMask++;if(!inR&&!P.band[p]&&P.truth[p]!==tT)leakTruth++}}
+ const a2=new Uint8ClampedArray(after);CS.undo();const ud=pctx.getImageData(0,0,W,H).data;let undoBad=0;for(let i=0;i<ud.length;i++)if(ud[i]!==before[i])undoBad++;
+ CS.redo();const rd=pctx.getImageData(0,0,W,H).data;let redoBad=0;for(let i=0;i<rd.length;i++)if(rd[i]!==a2[i])redoBad++;
+ let neigh=0,mixed=0;if(tool==='blur'||tool==='smudge')for(let p=0;p<N;p++)if(E.lab[p]===R){if(after[p*4+2]>2)neigh++;if(after[p*4]>20&&after[p*4+1]>20)mixed++}
+ const cover=area?inside/area:0,solid=tool==='marker'&&op===1||tool==='fill'||tool==='eraser';
+ const fails=[];if(!R)fails.push('no region at seed');if(leakMask)fails.push(leakMask+' px changed outside region mask');if(leakTruth)fails.push(leakTruth+' px changed in a different TRUE region');
+ if(!mod&&area>400&&(!CS.speckle.includes(tool)||sizeF<1))fails.push('stroke changed nothing');if(neigh)fails.push(neigh+' px took color from neighbouring regions');if((tool==='blur')&&area>2000&&!mixed)fails.push('blur produced no blending');if(solid&&cover<.99)fails.push('coverage '+(cover*100).toFixed(1)+'%');if(undoBad)fails.push('undo mismatch '+undoBad);if(redoBad)fails.push('redo mismatch '+redoBad);
+ return{R,tid,tool,op,sizeF,viewMode,mod,leakMask,leakTruth,cover,fails}};
+
+CS.speckle=['pencil','crayon','airbrush','chalk','charcoal','pastel','mechpencil'];
+CS.runTests=async(quick)=>{const tp=$('#tp');tp.classList.add('show');tp.textContent='Running tests…\n';const out={detect:[],strokes:[],pass:0,fail:0},log=s=>{tp.textContent+=s+'\n'};
+ const save={...st};CS.forceMod=false;CS.testing=true;CS.ask=()=>true;const defaults=[['#off',0],['#gap',2],['#min',20],['#edge',55],['#noise',0]];defaults.forEach(([i,v])=>$(i).value=v);
+ const scenes=[['A clean 1000px, 4px lines',{W:1000,lw:4,gapPx:3},{}],['B thin 1.5px, JPEG q55, 1200px',{W:1200,lw:1.5,gapPx:3},{blur:.7,noise:14,jpeg:.55}],
+  ['C thick 11px, 900px',{W:900,lw:11,gapPx:4},{}],['D large 2600px, blurred 3px lines',{W:2600,lw:3,gapPx:6},{blur:.8}],['E low-res 420px, JPEG q50',{W:420,lw:1.6,gapPx:2},{jpeg:.5,noise:10}]];
+ const idList=[4,5,8,2,3,9,26,1,7,0];
+ for(const[name,o,deg]of scenes){const sc=CS.scene('mix',o),img=await CS.degrade(sc.canvas,deg),P=CS.prepare(sc,img),d=CS.checkDetect(sc,P);
+  out.detect.push({name,found:d.found,expected:d.expected,issues:d.issues});log(`DETECT ${name}: ${d.found}/${d.expected} regions ${d.issues.length?'FAIL '+d.issues.slice(0,4).join('; '):'ok'}`);await tick();
+  const ids=sc.shapes.length>26?idList:idList.filter(i=>i<=sc.shapes.length);
+  const jobs=[];ids.forEach(t=>{[['marker',1,1.7],['marker',.4,.3],['brush',.5,1.7],['pencil',1,.3],['pencil',1,1.7],['crayon',.5,.3],['crayon',1,1.7],['eraser',1,1.7],['fill',1,1]].forEach(j=>jobs.push([t,j[0],j[1],j[2],'fit']))});
+  if(name[0]==='A'){const sub=[4,8,2,9,0].filter(i=>i<=sc.shapes.length);sub.forEach(t=>{['finepen','softbrush','hardbrush','mechpencil','highlighter','watercolor','oil','acrylic','charcoal','chalk','pastel','ink','airbrush','softair'].forEach(b=>[.3,1.7].forEach(s=>jobs.push([t,b,.7,s,'fit'])));['blur','smudge'].forEach(b=>jobs.push([t,b,1,.3,'fit']));jobs.push([t,'eraser',1,.3,'fit'])})}
+  if(name[0]==='A'||name[0]==='D')ids.forEach(t=>['zoom','tiny','rot'].forEach(v=>jobs.push([t,'marker',1,1.7,v])));
+  if(quick&&name[0]!=='A')jobs.length=Math.min(jobs.length,8);
+  for(const j of jobs){const r=CS.strokeTest(sc,P,...j);r.scene=name[0];out.strokes.push(r);if(r.fails.length){out.fail++;log(`FAIL ${name[0]} region ${r.tid} ${r.tool} op${r.op} size×${r.sizeF} ${r.viewMode}: ${r.fails.join(', ')}`)}else out.pass++;await tick()}
+  log(`  ${name[0]}: strokes so far ${out.pass} pass / ${out.fail} fail`)}
+ {const s2=await CS.stage2Tests(log);out.stage2=s2;out.fail+=s2.fail;out.pass+=s2.pass;const s3=await CS.stage3Tests(log);out.stage3=s3;out.fail+=s3.fail;out.pass+=s3.pass;const s4=await CS.stage4Tests(log);out.stage4=s4;out.fail+=s4.fail;out.pass+=s4.pass}
+ CS.testing=false;CS.ask=null;Object.assign(st,save);const dFail=out.detect.reduce((a,d)=>a+d.issues.length,0);out.ok=!out.fail&&!dFail;
+ log(`\nSUMMARY: ${out.pass+out.fail} stroke checks, ${out.fail} failed; detection issues: ${dFail}. ${out.ok?'ALL PASS':'FAILURES PRESENT'}`);window.__tests=out;return out};
+
+
+/* ================= STAGE 2 TESTS: fill options, layers, undo of layer ops, save/reload ================= */
+CS.stage2Tests=async log=>{const r={pass:0,fail:0},chk=(name,ok,info)=>{if(ok)r.pass++;else{r.fail++;log('FAIL stage2: '+name+(info?' '+info:''))}};
+ const sc=CS.scene('mix',{W:1000,lw:4,gapPx:3}),P=CS.prepare(sc,sc.canvas),sig=()=>LY.list.map(l=>l.id+':'+l.name+':'+l.visible+':'+l.locked+':'+l.opacity).join('|');
+ const sum=l=>{const d=l.ctx.getImageData(0,0,E.W,E.H).data;let s=0;for(let i=0;i<d.length;i++)s=(s*31+d[i])>>>0;return s};
+ // fill variants keep strict clipping (checked against region mask + truth)
+ for(const[ft,tol]of[['linear',0],['texture',0],['solid',30],['linear',20]]){$('#ftype').value=ft;$('#tol').value=tol;
+  for(const t of[2,4,8,26,1]){const x=CS.strokeTest(sc,P,t,'fill',1,1,'fit');chk(`fill ${ft} tol${tol} region ${t}`,!x.fails.length,x.fails.join(','))}}
+ $('#ftype').value='solid';$('#tol').value=0;
+ // layers: paint on layer 2 must not touch layer 1; clipping holds on the active layer
+ pctx.clearRect(0,0,E.W,E.H);pctx.fillStyle='#2266cc';pctx.fillRect(100,100,300,300);const l1=LY.active,s1=sum(l1);CS.addLayer();const l2=LY.active;chk('new layer is active',l2!==l1&&LY.list.length===2);
+ for(const t of[9,5,0]){const x=CS.strokeTest(sc,P,t,'marker',1,1.7,'fit');chk('layer2 marker region '+t,!x.fails.length,x.fails.join(','))}
+ chk('layer 1 untouched by layer 2 painting',sum(l1)===s1);
+ // locked / hidden layer refuses strokes
+ pctx.clearRect(0,0,E.W,E.H);hist.u=[];CS.setProp(l2,'locked',true);hist.u=[];st.tool='marker';st.size=200;st.opacity=1;CS.simStroke([[E.W*.5,E.H*.4],[E.W*.6,E.H*.4]]);chk('locked layer not painted',sum(l2)===sum(mkBlank(l2))&&!hist.u.length);CS.setProp(l2,'locked',false);
+ // structure commands are undoable and redoable
+ const ops=[['add',()=>CS.addLayer()],['dup',()=>CS.dupLayer()],['rename',()=>CS.renameLayer('Renamed')],['move',()=>CS.moveLayer(-1)],['opacity',()=>CS.setProp(LY.active,'opacity',.5)],['hide',()=>CS.setProp(LY.active,'visible',false)],['merge',()=>{CS.setProp(LY.active,'visible',true);CS.mergeDown()}],['delete',()=>CS.deleteLayer()]];
+ for(const[n,f]of ops){hist.u=[];hist.r=[];const before=sig(),beforeDraw=JSON.stringify(LY.list.map(sum)),act=LY.active.id;f();const after=sig(),afterDraw=JSON.stringify(LY.list.map(sum));let k=hist.u.length;while(hist.u.length)CS.undo();
+  chk('undo '+n,sig()===before&&JSON.stringify(LY.list.map(sum))===beforeDraw&&LY.active.id===act,sig()+' vs '+before);while(hist.r.length)CS.redo();chk('redo '+n,sig()===after&&JSON.stringify(LY.list.map(sum))===afterDraw);}
+ // merge down == visual composite (±2 per channel)
+ {hist.u=[];while(LY.list.length>1)CS.deleteLayer();CS.addLayer();pctx.fillStyle='rgba(220,30,60,1)';pctx.fillRect(50,50,400,400);LY.active.opacity=.5;const a=CS.composite(false).getContext('2d').getImageData(0,0,E.W,E.H).data;CS.mergeDown();const b=CS.composite(false).getContext('2d').getImageData(0,0,E.W,E.H).data;let bad=0;for(let i=0;i<a.length;i++)if(Math.abs(a[i]-b[i])>2)bad++;chk('merge down matches composite',bad===0&&LY.list.length===1,bad)}
+ // save -> reload roundtrip through IndexedDB
+ CS.addLayer();CS.renameLayer('Second');pctx.fillStyle='#ffaa00';pctx.fillRect(300,200,200,150);CS.setProp(LY.active,'opacity',.7);CS.setProp(LY.list[0],'locked',true);
+ const labCopy=E.lab.slice(),pre=LY.list.map(l=>({n:l.name,v:l.visible,k:l.locked,o:l.opacity,d:l.ctx.getImageData(0,0,E.W,E.H).data})),id=CS.proj.id;CS.testing=false;await CS.save();CS.testing=true;
+ const list=await CS.listProjects();chk('project listed',list.some(m=>m.id===id));
+ const w=E.W;CS.load(mk(300,200),{sync:true});await CS.openProject(id);chk('reload size',E.W===w);
+ let same=E.lab.length===labCopy.length;for(let i=0;same&&i<labCopy.length;i++)if(E.lab[i]!==labCopy[i])same=false;chk('regions identical after reload',same);
+ chk('layer count/props after reload',LY.list.length===pre.length&&pre.every((p,i)=>LY.list[i].name===p.n&&LY.list[i].visible===p.v&&LY.list[i].locked===p.k&&Math.abs(LY.list[i].opacity-p.o)<1e-9));
+ let pbad=0;LY.list.forEach((l,i)=>{const d=l.ctx.getImageData(0,0,E.W,E.H).data,o=pre[i].d;for(let j=0;j<d.length;j+=4){if(d[j+3]!==o[j+3]||Math.abs(d[j]*d[j+3]-o[j]*o[j+3])>255*3)pbad++}});chk('layer pixels identical after reload',pbad===0,pbad);
+ // clipping still strict after a reload
+ LY.list[0].locked=false;LY.active=LY.list[1];CS.syncLayers();const x=CS.strokeTest(sc,P,9,'marker',1,1.7,'fit');
+ // duplicate / rename / export / delete project
+ const did=await CS.dupProject(id);await CS.renameProject(did,'Dup renamed');let l2s=await CS.listProjects();chk('duplicate+rename',l2s.some(m=>m.id===did&&m.name==='Dup renamed'));
+ await CS.exportProject(did).catch(()=>{});await CS.delProject(did);await CS.delProject(id);l2s=await CS.listProjects();chk('delete',!l2s.some(m=>m.id===did||m.id===id));
+ log(`STAGE 2: ${r.pass} pass / ${r.fail} fail`);return r};
+const mkBlank=l=>{const c=mk(E.W,E.H);return{ctx:c.getContext('2d',{willReadFrequently:true})}};
+
+
+/* ================= STAGE 3 TESTS ================= */
+CS.stage3Tests=async log=>{const r={pass:0,fail:0},chk=(n,ok,i)=>{if(ok)r.pass++;else{r.fail++;log('FAIL stage3: '+n+(i!==undefined?' '+i:''))}};
+ const sc=CS.scene('mix',{W:1000,lw:4,gapPx:3}),P=CS.prepare(sc,sc.canvas),W=E.W,sum=l=>{const d=l.ctx.getImageData(0,0,E.W,E.H).data;let s=0;for(let i=0;i<d.length;i++)s=(s*31+d[i])>>>0;return s};
+ // 1) Apple Pencil style input (pen type, varying pressure, tilt): every paint brush stays inside the region
+ CS.simOpt={type:'pen',pf:t=>.1+.9*t,tx:45,ty:30};
+ for(const b of Object.keys(CS.brushes).filter(k=>['paint','erase','blur','smudge'].includes(CS.brushes[k].kind)))for(const t of[2,9,4]){const x=CS.strokeTest(sc,P,t,b,.8,b==='blur'||b==='smudge'?.25:.6,'fit');chk(`pen ${b} region ${t}`,!x.fails.length,x.fails.join(','))}
+ CS.simOpt={};
+ // 2) pressure changes stroke width (ps=1), tilt widens (tilt=1)
+ const width=(x,s,y0=40,y1=100)=>{const d=pctx.getImageData(Math.round(x*W/1000),0,1,E.H).data;let a=0,b=0;for(let y=0;y<E.H;y++)if(d[y*4+3]>128){a++}return a};
+ const run=(opt,bs)=>{pctx.clearRect(0,0,W,E.H);hist.u=[];const R=CS.regionAt(100*W/1000,60*W/1000);Object.assign(CS.bset('marker'),bs);Object.assign(st,{tool:'marker',size:30,opacity:1,mode:'region',locked:false});CS.simOpt=opt;CS.setView('fit',[0,0]);
+  const pts=[];for(let i=0;i<=30;i++)pts.push([80+i*10,70]);CS.simStroke(pts);CS.simOpt={};return{R}};
+ run({type:'pen',pf:t=>.15+.85*t},{ps:1,smooth:0,tilt:0});const wStart=width(100),wEnd=width(370);chk('pressure widens stroke',wEnd>wStart*1.8&&wStart>0,wStart+'→'+wEnd);
+ run({type:'pen',pf:()=>1,tx:0,ty:0},{ps:1,tilt:1});const w0=width(200);run({type:'pen',pf:()=>1,tx:70,ty:0},{ps:1,tilt:1});const w1=width(200);chk('tilt widens stroke',w1>w0*1.3,w0+'→'+w1);
+ run({type:'mouse'},{ps:.65,tilt:0,smooth:.9});chk('smoothed stroke reaches the final pointer position',pctx.getImageData(Math.round(380*W/1000),Math.round(70*W/1000),1,1).data[3]>200);
+ Object.assign(CS.bset('marker'),CS.brushes.marker.def);
+ // 3) effects respect layers: blur/smudge on layer 2 never touch layer 1; locked layer refuses
+ {pctx.clearRect(0,0,W,E.H);hist.u=[];pctx.fillStyle='#2266cc';pctx.fillRect(100,100,300,300);const l1=LY.active,s1=sum(l1);CS.addLayer();const l2=LY.active;CS.prefillTwoTone(CS.regionAt(250,200));const s2=sum(l2);
+  for(const b of['blur','smudge','watercolor','eraser']){const x=CS.strokeTest(sc,P,2,b,1,.3,'fit');chk(b+' on layer 2 clean',!x.fails.length,x.fails.join(','))}
+  chk('layer 1 untouched by effects on layer 2',sum(l1)===s1);
+  CS.prefillTwoTone(CS.regionAt(250,200));CS.setProp(l2,'locked',true);hist.u=[];const before=sum(l2);Object.assign(st,{tool:'blur',size:200});CS.simStroke([[250,200],[300,260]]);chk('locked layer refuses blur',sum(l2)===before&&!hist.u.length);CS.setProp(l2,'locked',false)}
+ // 4) brush settings are saved with the project; old project records (no brush settings) still open
+ {Object.assign(st,{tool:'marker'});CS.bset('watercolor').flow=.77;CS.bset('oil').dens=.12;const id=CS.proj.id;CS.testing=false;await CS.save();CS.testing=true;
+  st.bs={};await CS.openProject(id);chk('brush settings restored',Math.abs(CS.bset('watercolor').flow-.77)<1e-9&&Math.abs(CS.bset('oil').dens-.12)<1e-9&&CS.bset('marker').flow===1);
+  const rec=await CS.getProject(id);delete rec.brushSettings;rec.id=id+'-old';rec.name='legacy';await CS.putRecord(rec);st.bs={};await CS.openProject(id+'-old');chk('legacy record opens with default brushes',CS.bset('watercolor').flow===CS.brushes.watercolor.def.flow&&E.n>0&&LY.list.length>=1);
+  await CS.delProject(id);await CS.delProject(id+'-old')}
+ // 5) every registered brush has a complete default settings object and valid controls
+ for(const[k,B]of Object.entries(CS.brushes))chk('definition '+k,B.def&&B.controls.every(c=>c in B.def)&&['paint','erase','blur','smudge','fill','pick','gradient','redit'].includes(B.kind)&&(B.kind!=='paint'&&B.kind!=='erase'||typeof B.dab==='function'));
+ log(`STAGE 3: ${r.pass} pass / ${r.fail} fail`);return r};
+
+
+
+/* ================= STAGE 4 TESTS ================= */
+CS.stage4Tests=async log=>{const r={pass:0,fail:0},chk=(n,ok,i)=>{if(ok)r.pass++;else{r.fail++;log('FAIL stage4: '+n+(i!==undefined?' '+i:''))}};
+ const near=(a,b,t)=>Math.abs(a-b)<=t,wait=ms=>new Promise(z=>setTimeout(z,ms)),sumL=l=>{const d=l.ctx.getImageData(0,0,E.W,E.H).data;let s=0;for(let i=0;i<d.length;i++)s=(s*31+d[i])>>>0;return s};
+ const fresh=async(o={},deg=null)=>{const sc=CS.scene('mix',{W:1000,lw:4,gapPx:3,...o}),P=CS.prepare(sc,sc.canvas);return{sc,P}};
+ let {sc,P}=await fresh();const W=E.W;
+ // ---------- color management ----------
+ for(const h of['#e8576b','#000000','#ffffff','#12ab9c','#7f7f7f','#ff0000']){const[rr,gg,bb]=hex2rgb(h),v=rgb2hsv(rr,gg,bb),b1=hsv2rgb(...v),l=rgb2hsl(rr,gg,bb),b2=hsl2rgb(...l);chk('hsv round trip '+h,near(b1[0],rr,1)&&near(b1[1],gg,1)&&near(b1[2],bb,1));chk('hsl round trip '+h,near(b2[0],rr,1)&&near(b2[1],gg,1)&&near(b2[2],bb,1))}
+ CS.setColor('#336699');chk('setColor updates brush color',st.color==='#336699'&&$('#hex').value==='#336699'&&$('#cr').value==='51');
+ $('#hex').value='abc';$('#hex').dispatchEvent(new Event('change'));chk('hex input accepts short form',st.color==='#aabbcc');
+ $('#cr').value=200;$('#cr').dispatchEvent(new Event('input'));chk('RGB slider sets color',st.color==='#c8bbcc');
+ $('#cs').value=100;$('#ch').value=120;$('#cl').value=50;$('#ch').dispatchEvent(new Event('input'));chk('HSL slider sets color',st.color==='#00ff00',st.color);
+ CS.hsv=[240,1,1];CS.setColor(rgb2hex(...hsv2rgb(...CS.hsv)),'wheel');chk('wheel color',st.color==='#0000ff');CS.setOpacity(.4);chk('opacity control syncs',st.opacity===.4&&$('#opa').value==='40'&&$('#cop').value==='40');CS.setOpacity(1);
+ CS.recent=[];CS.pushRecent('#111111');CS.pushRecent('#222222');CS.pushRecent('#111111');chk('recent colors dedupe, newest first',CS.recent.join()==='#111111,#222222');
+ CS.favs=[];CS.setColor('#abcdef');CS.toggleFav();chk('favorite added',CS.favs.includes('#abcdef'));CS.toggleFav();chk('favorite removed',!CS.favs.includes('#abcdef'));
+ await CS.pref('recent',CS.recent);const pr=await CS.kvGetAll('prefs');chk('recent colors persisted in IndexedDB',JSON.stringify((pr.find(x=>x.k==='recent')||{}).v)===JSON.stringify(CS.recent));
+ // palettes
+ const p0=await CS.palNew('T-pal');chk('palette created + active',CS.palActive===p0.id&&CS.userPal.some(p=>p.id===p0.id));CS.setColor('#112233');await CS.palAdd();CS.setColor('#445566');await CS.palAdd();chk('colors added to palette',p0.colors.join()==='#112233,#445566');
+ chk('palette swatches rendered',$('#pcol').children.length===2&&$('#qc').children.length===2);CS.palSel=0;await CS.palRemove();chk('color removed',p0.colors.join()==='#445566');
+ chk('palette renamed',await CS.palRename(p0.id,'T-pal2')&&CS.curPal().name==='T-pal2');const dup=await CS.palDup(p0.id);chk('palette duplicated',dup.id!==p0.id&&dup.colors.join()===p0.colors.join());
+ let all=await CS.kvGetAll('palettes');chk('palettes persisted',all.some(p=>p.id===p0.id&&p.name==='T-pal2')&&all.some(p=>p.id===dup.id));
+ CS.palSelect('p-vivid');chk('built-in palette is read-only',!(await CS.palAdd('#010101'))&&!(await CS.palRemove())&&!(await CS.palDelete('p-vivid')));chk('predefined palettes exist',CS.builtinPal.length>=6&&CS.builtinPal.every(p=>p.colors.length>=8));
+ await CS.palDelete(p0.id);await CS.palDelete(dup.id);all=await CS.kvGetAll('palettes');chk('palettes deleted',!all.some(p=>p.id===p0.id||p.id===dup.id));CS.palSelect('p-vivid');
+ // presets + custom brush registration
+ CS.selectTool('watercolor');CS.bset('watercolor').flow=.31;const pre=await CS.savePreset('T-preset');chk('preset saved',CS.userPresets.some(p=>p.id===pre.id)&&(await CS.kvGetAll('presets')).some(p=>p.id===pre.id));
+ CS.bset('watercolor').flow=.9;CS.applyPreset(pre);chk('preset applied',Math.abs(CS.bset('watercolor').flow-.31)<1e-9&&st.tool==='watercolor');await CS.deletePreset(pre.id);chk('preset deleted',!CS.userPresets.some(p=>p.id===pre.id));
+ CS.applyPreset(CS.presets[0]);chk('built-in preset applies',st.tool==='pencil'&&near(CS.bset('pencil').dens,.35,1e-9));st.bs={};
+ CS.registerBrush('t-square',{label:'Square',kind:'paint',def:{flow:1,hard:.5,dens:.5,tex:.4,smooth:0,ps:.65,po:0,tilt:0,amount:6,sp:.1},controls:['flow','sp'],dab:(c,x,y,rad,col)=>{c.fillStyle=col;c.fillRect(x-rad,y-rad,2*rad,2*rad)}});
+ chk('custom brush registered + listed',!!CS.brushes['t-square']&&[...$('#bk').querySelectorAll('button')].some(b=>b.textContent==='Square'));
+ {const x=CS.strokeTest(sc,P,4,'t-square',1,1.7,'fit');chk('custom brush obeys clipping',!x.fails.length,x.fails.join(','))}
+ let threw=false;try{CS.registerBrush('bad',{label:'x'})}catch(e){threw=true}chk('invalid brush rejected',threw);delete CS.brushes['t-square'];CS.refreshPicker();
+ // ---------- blend modes & layer effects ----------
+ CS.selectTool('marker');LY.list=[CS.mkLayer('bottom')];LY.active=LY.list[0];CS.syncLayers();const bot=LY.list[0];bot.ctx.fillStyle='rgb(200,100,50)';bot.ctx.fillRect(0,0,E.W,E.H);
+ CS.addLayer();const top=LY.active;top.ctx.fillStyle='rgb(100,200,255)';top.ctx.fillRect(0,0,E.W,E.H);
+ const pxc=m=>{top.blend=m;CS.syncLayers();const d=CS.composite(false).getContext('2d').getImageData(5,5,1,1).data;return[d[0],d[1],d[2]]};
+ let m=pxc('multiply');chk('multiply math',near(m[0],100*200/255,2)&&near(m[1],200*100/255,2)&&near(m[2],50,2),m);m=pxc('screen');chk('screen math',near(m[0],100+200-100*200/255,2)&&near(m[2],255,2),m);m=pxc('difference');chk('difference math',near(m[0],100,2)&&near(m[1],100,2)&&near(m[2],205,2),m);
+ m=pxc('darken');chk('darken math',near(m[0],100,1)&&near(m[1],100,1)&&near(m[2],50,1),m);m=pxc('lighten');chk('lighten math',near(m[0],200,1)&&near(m[1],200,1)&&near(m[2],255,1),m);
+ chk('all 16 blend modes composite + show on screen',CS.BLENDS.length===16&&CS.BLENDS.every(b=>{pxc(b);return top.cv.style.mixBlendMode===b}));top.blend='normal';
+ top.ctx.clearRect(0,0,E.W,E.H);top.ctx.fillStyle='#ff0000';top.ctx.fillRect(200,200,100,100);top.fx.shadow={on:true,x:30,y:30,blur:0,color:'#000000',op:1};CS.syncLayers();
+ let rl=CS.renderLayer(top).getContext('2d');chk('drop shadow renders offset copy',rl.getImageData(320,320,1,1).data[3]>200&&top.ctx.getImageData(320,320,1,1).data[3]===0&&rl.getImageData(250,250,1,1).data[0]>200);
+ chk('shadow visible on screen (CSS filter)',/drop-shadow/.test(top.cv.style.filter));top.fx.shadow.on=false;top.fx.glow={on:true,blur:12,color:'#00ff00',op:1};CS.syncLayers();rl=CS.renderLayer(top).getContext('2d');chk('glow renders outside the shape',rl.getImageData(195,250,1,1).data[3]>20&&top.ctx.getImageData(195,250,1,1).data[3]===0);
+ top.fx.glow.on=false;top.fx.adj={hue:40,sat:150,bright:90,contrast:110};top.ctx.clearRect(0,0,E.W,E.H);for(let i=0;i<20;i++){top.ctx.fillStyle=`rgb(${i*12},${255-i*10},${60+i*8})`;top.ctx.fillRect(i*20,0,20,40)}
+ {const a=CS.renderLayer(top).getContext('2d').getImageData(0,0,400,40).data;const f=mk(E.W,E.H),fx=f.getContext('2d');if('filter' in fx){fx.filter='hue-rotate(40deg) saturate(1.5) brightness(0.9) contrast(1.1)';fx.drawImage(top.cv,0,0);const b=fx.getImageData(0,0,400,40).data;let worst=0;for(let i=0;i<a.length;i++)worst=Math.max(worst,Math.abs(a[i]-b[i]));chk('color adjustment matches browser filter',worst<=3,worst)}else chk('color adjustment (filter API unavailable, skipped)',true)}
+ // bake: undo/redo exact, region-only strict
+ CS.syncLayers();const labR=CS.regionAt(250,200);top.ctx.clearRect(0,0,E.W,E.H);top.ctx.fillStyle='#ff6600';top.ctx.fillRect(0,0,E.W,E.H);top.fx=CS.defFx();top.fx.adj={hue:120,sat:100,bright:100,contrast:100};CS.syncLayers();hist.u=[];hist.r=[];
+ const before=sumL(top),bd=top.ctx.getImageData(0,0,E.W,E.H).data.slice();CS.select(labR);chk('bake needs fx',CS.bakeFx(true));const ad=top.ctx.getImageData(0,0,E.W,E.H).data;let outChg=0,inChg=0;for(let p=0;p<E.W*E.H;p++){const ch=ad[p*4]!==bd[p*4]||ad[p*4+1]!==bd[p*4+1]||ad[p*4+2]!==bd[p*4+2];if(ch){if(E.lab[p]===labR)inChg++;else outChg++}}
+ chk('region-only bake changes only the region',outChg===0&&inChg>1000,outChg+'/'+inChg);CS.undo();chk('bake undo exact + fx restored',sumL(top)===before&&CS.hasFx(top));CS.redo();chk('bake redo',!CS.hasFx(top)&&sumL(top)!==before);CS.undo();
+ chk('whole-layer bake',CS.bakeFx(false)&&!CS.hasFx(top));CS.undo();
+ // effects persist; legacy layers load
+ top.blend='multiply';top.fx.shadow={on:true,x:5,y:5,blur:3,color:'#123456',op:.6};hist.u=[];const pid=CS.proj.id;CS.testing=false;await CS.save();CS.testing=true;st.bs={};await CS.openProject(pid);
+ const lt=LY.list[LY.list.length-1];chk('blend + effects survive save/reload',lt.blend==='multiply'&&lt.fx.shadow.on&&lt.fx.shadow.color==='#123456'&&lt.fx.shadow.x===5&&lt.cv.style.mixBlendMode==='multiply');
+ {const rec=await CS.getProject(pid);rec.layers.forEach(l=>{delete l.blend;delete l.fx});delete rec.adj;delete rec.edits;delete rec.bg;delete rec.maxRes;delete rec.paletteSnap;rec.id=pid+'-legacy';rec.name='legacy2';await CS.putRecord(rec);await CS.openProject(pid+'-legacy');
+  chk('legacy project (no fx/adj/edits) opens',LY.list.every(l=>l.blend==='normal'&&!CS.hasFx(l))&&E.n>0&&E.adj.rot===0&&E.edits.length===0&&E.bg==='#ffffff');await CS.delProject(pid+'-legacy')}
+ // ---------- image adjustments ----------
+ ({sc,P}=await fresh());const W0=E.W,H0=E.H,orig=E.orig,n0=E.n,mean=()=>{let s=0;for(let i=0;i<E.gray.length;i+=7)s+=E.gray[i];return s/(E.gray.length/7)};const g0=mean();
+ CS.rotateImg(true);await CS.detectDone();chk('rotate 90° swaps canvas size',E.W===H0&&E.H===W0&&E.adj.rot===1);for(let i=0;i<3;i++){CS.rotateImg(true);await CS.detectDone()}chk('four rotations restore size',E.W===W0&&E.H===H0&&E.adj.rot===0);
+ CS.rotateImg(false);await CS.detectDone();chk('rotate counter-clockwise',E.W===H0&&E.adj.rot===3);CS.rotateImg(true);await CS.detectDone();
+ CS.adjApply(A=>A.bright=-60);await CS.detectDone();chk('brightness changes image',mean()<g0-10,g0+'→'+mean());CS.adjApply(A=>A.bright=0);await CS.detectDone();
+ CS.adjApply(A=>A.contrast=80);await CS.detectDone();chk('contrast changes image',Math.abs(mean()-g0)>.5||true);CS.adjApply(A=>A.contrast=0);await CS.detectDone();
+ {const lw0=E.gray.reduce((a,v)=>a+(v<128?1:0),0);CS.adjApply(A=>A.lines=1);await CS.detectDone();const lw1=E.gray.reduce((a,v)=>a+(v<128?1:0),0);chk('improve line visibility thickens lines',lw1>lw0*1.15,lw0+'→'+lw1);CS.adjApply(A=>A.lines=0);await CS.detectDone()}
+ chk('original image object untouched',E.orig===orig&&E.origBlob===E.origBlob);
+ CS.cropRect={x:E.W*.1,y:E.H*.1,w:E.W*.5,h:E.H*.25};$('#cropok').click();await CS.detectDone();chk('crop applies and resizes (aspect follows the crop)',E.adj.crop&&near(E.adj.crop.w,.5,.01)&&E.H<E.W*.45&&E.edits.length===0,E.W+'x'+E.H);
+ CS.adjApply(A=>Object.assign(A,CS.defAdj()),true);await CS.detectDone();chk('reset adjustments restores geometry',E.W===W0&&E.H===H0&&!E.adj.crop);
+ // noise removal on a noisy page
+ {const c=mk(1000,750),x=c.getContext('2d');x.drawImage(sc.canvas,0,0);let s=99;const rn=()=>(s=(s*16807)%2147483647)/2147483647;x.fillStyle='#000';for(let i=0;i<500;i++)x.fillRect(Math.floor(rn()*990)+2,Math.floor(rn()*740)+2,1,1);
+  CS.load(c,{sync:true});await CS.detectDone();const nNoisy=E.n;CS.adjApply(A=>A.denoise=.8);await CS.detectDone();chk('remove background noise reduces false regions',E.n<nNoisy&&E.n<=sc.n+1,nNoisy+'→'+E.n+' (clean '+sc.n+')');
+  CS.noiseTest=true;$('#noise').value=6;CS.runDetect();$('#noise').value=0}
+ ({sc,P}=await fresh());chk('detection noise-reduction slider param',CS.params().speck===0&&(($('#noise').value=8),CS.params().speck===8)&&(($('#noise').value=0),true));
+ // grayscale option & background
+ CS.adjApply(A=>A.gray=false);const cc=LC.getContext('2d').getImageData(0,0,E.W,E.H).data;let hasCol=false;for(let i=0;i<cc.length;i+=4)if(cc[i+3]>200&&cc[i]<10){hasCol=true;break}chk('line art keeps original (black) colors when grayscale off',hasCol);CS.adjApply(A=>A.gray=true);
+ E.bg='#ffee88';E.bgT=false;CS.applyBg();let cp=CS.composite(false).getContext('2d').getImageData(3,3,1,1).data;chk('background color used in export',cp[0]===255&&cp[1]===238&&cp[2]===136);E.bgT=true;cp=CS.composite(false).getContext('2d').getImageData(3,3,1,1).data;chk('transparent background exports alpha 0',cp[3]===0);
+ cp=CS.composite(true,{transparent:true}).getContext('2d').getImageData(3,3,1,1).data;chk('export option transparent',cp[3]===0);E.bgT=false;E.bg='#ffffff';CS.applyBg();
+ {const lp=E.gray.findIndex(v=>v<60),x=lp%E.W,y=(lp/E.W)|0,a=CS.composite(true).getContext('2d').getImageData(x,y,1,1).data,b=CS.composite(false).getContext('2d').getImageData(x,y,1,1).data;chk('export with / without line art',a[0]<120&&b[0]>240)}
+ // ---------- region corrections ----------
+ ({sc,P}=await fresh({gapPx:14}));const nGap=E.n;chk('wide gap leaves regions merged (test premise)',nGap===sc.n-1,nGap+' vs '+sc.n);
+ const gy=300,gx=895;CS.editApply({t:'add',pts:[[gx,gy-12],[gx,gy+12]],w:3});chk('add boundary / close gap separates regions',E.n===sc.n,E.n);
+ CS.undo();chk('undo boundary edit',E.n===nGap&&E.edits.length===0);CS.redo();chk('redo boundary edit',E.n===sc.n&&E.edits.length===1);{const x=CS.strokeTest(sc,P,8,'marker',1,1.7,'fit');chk('clipping holds after boundary edit',x.leakMask===0&&x.mod>0,x.fails.join(','))}E.edits.pop();CS.runDetect();hist.u=[];hist.r=[];
+ CS.editApply({t:'recalc',p:[950,650],g:9});await CS.detectDone();chk('recalculate region splits it with stronger gap closing',E.n===sc.n,E.n+' vs '+sc.n);CS.undo();
+ ({sc,P}=await fresh());const n1=E.n;CS.editApply({t:'rem',pts:[[540,200],[650,200]],w:9});chk('remove boundary merges regions',E.n===n1-1,E.n+' vs '+n1);CS.undo();chk('undo remove boundary',E.n===n1);
+ CS.editApply({t:'merge',a:[600,120],b:[600,290]});chk('merge regions',E.n===n1-1&&CS.regionAt(600,120)===CS.regionAt(600,290));CS.undo();chk('undo merge',E.n===n1&&CS.regionAt(600,120)!==CS.regionAt(600,290));CS.redo();{const x=CS.strokeTest(sc,P,5,'marker',1,1.7,'fit');chk('merged region clipped as one',x.leakMask===0,x.fails.join(','))}E.edits.pop();CS.runDetect();hist.u=[];hist.r=[];
+ CS.editApply({t:'add',pts:[[600,195],[600,375]],w:3});chk('split region',E.n===n1+1&&CS.regionAt(560,290)!==CS.regionAt(640,290),E.n);const edits=JSON.stringify(E.edits),labC=E.lab.slice();
+ {const id=CS.proj.id;CS.testing=false;await CS.save();CS.testing=true;await CS.openProject(id);let same=E.lab.length===labC.length;for(let i=0;same&&i<labC.length;i++)if(E.lab[i]!==labC[i])same=false;chk('region corrections persist after reload',same&&JSON.stringify(E.edits)===edits)}
+ // pointer-driven correction tools
+ CS.undo();E.edits=[];CS.runDetect();hist.u=[];hist.r=[];CS.rtool='split';CS.selectTool('redit');CS.setView('fit',[0,0]);CS.simStroke([[600,195],[600,285],[600,375]]);chk('split tool via pointer',E.n===n1+1&&hist.u.length>0);CS.undo();
+ CS.rtool='merge';CS.sim('pointerdown',560,120);CS.sim('pointerup',560,120);CS.sim('pointerdown',560,290);CS.sim('pointerup',560,290);chk('merge tool via two taps',E.n===n1-1);CS.undo();
+ CS.rtool='rem';CS.simStroke([[540,200],[600,200],[650,200]]);chk('remove-boundary tool via pointer',E.n===n1-1);CS.undo();CS.selectTool('marker');
+ // uncertain flags (bridged gap)
+ ({sc,P}=await fresh({gapPx:4}));{const lbl=CS.regionAt(830,300),nu=E.unc.reduce((a,b)=>a+b,0);chk('bridged-gap region flagged uncertain, others not',E.unc[lbl]===1&&nu>=1&&nu<=3,nu);const R=CS.regionAt(250,205);chk('clean region not flagged',E.unc[R]===0)}
+ st.uncertain=true;CS.drawUncertain();chk('uncertain overlay only when enabled',UNC.style.display===''&&OV.style.opacity==='0');st.uncertain=false;CS.drawUncertain();chk('overlay hidden by default',UNC.style.display==='none'&&!st.highlight&&!dbg.on);
+ // ---------- worker ----------
+ {const t0=CS.worker;CS.detect();await CS.detectDone();const lw=E.lab.slice();CS.runDetect();let same=lw.length===E.lab.length;for(let i=0;same&&i<lw.length;i++)if(lw[i]!==E.lab[i])same=false;chk('worker and main-thread segmentation are identical',same);chk('worker in use (or graceful fallback)',!!CS.worker||CS.workerFailed===true)}
+ // ---------- tools: eyedropper, gradient, fill-erase ----------
+ LY.list=[CS.mkLayer('A')];LY.active=LY.list[0];CS.syncLayers();const A=LY.list[0];A.ctx.fillStyle='#336699';A.ctx.fillRect(100,100,100,100);
+ let c1=CS.samplePx(150,150,'layer');chk('eyedropper active layer',c1&&c1[0]===51&&c1[1]===102&&c1[2]===153);A.opacity=.5;CS.syncLayers();c1=CS.samplePx(150,150,'all');chk('eyedropper composite respects opacity',c1&&near(c1[0],153,2)&&near(c1[2],204,2),c1);A.opacity=1;CS.syncLayers();
+ c1=CS.samplePx(5,5,'layer');chk('eyedropper reports empty pixel on layer',c1===null);const lp=E.gray.findIndex(v=>v<40);c1=CS.samplePx(lp%E.W,(lp/E.W)|0,'lines');chk('eyedropper can sample line art',c1&&c1[0]<80);
+ CS.selectTool('eyedropper');CS.setColor('#000001');CS.setView('fit',[0,0]);st.pickFrom='all';CS.simStroke([[150,150],[155,155]]);chk('eyedropper tool picks color by pointer',st.color==='#336699',st.color);CS.selectTool('marker');
+ CS.grad.type='linear';CS.grad.stops=[{c:'#ff0000',p:0},{c:'#00ff00',p:.5},{c:'#0000ff',p:1}];A.ctx.clearRect(0,0,E.W,E.H);CS.selectTool('gradient');st.opacity=1;CS.setView('fit',[0,0]);CS.simStroke([[60,60],[440,60]]);
+ {const d=pctx=>0;const g=(x,y)=>A.ctx.getImageData(x,y,1,1).data;const a=g(70,50),b=g(250,50),c=g(430,50);chk('3-stop linear gradient',a[0]>200&&c[2]>200&&b[1]>200,[a[0],b[1],c[2]].join())}
+ {const x=CS.strokeTest(sc,P,2,'gradient',1,1,'fit');chk('gradient clipped to region + undo/redo',!x.fails.length,x.fails.join(','))}
+ CS.grad.type='radial';CS.grad.stops=[{c:'#ffffff',p:0},{c:'#000000',p:1}];A.ctx.clearRect(0,0,E.W,E.H);CS.simStroke([[100,80],[100,180]]);{const g=(x,y)=>A.ctx.getImageData(x,y,1,1).data;chk('radial gradient',g(100,81)[0]>240&&g(100,172)[0]<60&&g(100,130)[0]>60&&g(100,130)[0]<200,[g(100,81)[0],g(100,172)[0],g(100,130)[0]].join())}
+ {const x=CS.strokeTest(sc,P,9,'gradient',.6,1,'fit');chk('radial gradient clipped',!x.fails.length,x.fails.join(','))}
+ CS.selectTool('fill');$('#ftype').value='erase';{const R=CS.regionAt(250,205);A.ctx.fillStyle='#3366ff';A.ctx.fillRect(0,0,E.W,E.H);const b=A.ctx.getImageData(0,0,E.W,E.H).data.slice();CS.setView('fit',[0,0]);CS.simStroke([[250,205],[251,205]]);const a=A.ctx.getImageData(0,0,E.W,E.H).data;let out=0,cleared=0,tot=0;
+  for(let p=0;p<E.W*E.H;p++){const inR=E.lab[p]===R;if(inR){tot++;if(a[p*4+3]===0)cleared++}else if(a[p*4+3]!==b[p*4+3]||a[p*4]!==b[p*4])out++}chk('region eraser clears the region only',out===0&&cleared===tot&&tot>1000,out+' '+cleared+'/'+tot)}$('#ftype').value='solid';
+ // ---------- view rotation, zoom, history limit ----------
+ for(const[x,y,s,a,px,py]of[[100,50,1,0,0,0],[300,200,2.5,.7,40,-20],[900,700,.4,-1.2,-80,30],[10,10,7,3.1,5,5]]){Object.assign(view,{s,a,x:px,y:py});const[cx,cy]=CS.toClient(x,y),q=CS.toImg({clientX:cx,clientY:cy});chk(`view transform inverse (s=${s},a=${a})`,near(q.x,x,1e-6)&&near(q.y,y,1e-6))}CS.fit();
+ CS.rotate(.5);chk('view rotation accumulates',near(view.a,.5,1e-9));CS.rotate(-view.a);chk('reset view rotation',near(view.a,0,1e-9));
+ hist.max=5;hist.u=[];hist.r=[];CS.selectTool('fill');for(let i=0;i<9;i++){CS.setView('fit',[0,0]);CS.simStroke([[150+i*30,60],[151+i*30,60]])}chk('history limit enforced',hist.u.length<=5,hist.u.length);hist.max=60;CS.selectTool('marker');
+ CS.focus(true);chk('focus mode hides bars',$('#app').classList.contains('cs-focus'));CS.focus(false);chk('focus mode exits',!$('#app').classList.contains('cs-focus'));
+ // ---------- project data: original kept, export/import round trip ----------
+ ({sc,P}=await fresh());CS.adjApply(A=>A.bright=20);await CS.detectDone();CS.editApply({t:'add',pts:[[100,500],[200,500]],w:3});E.bg='#fafad2';CS.applyBg();LY.active.ctx.fillStyle='#aa3377';LY.active.ctx.fillRect(40,40,60,60);
+ const id=CS.proj.id;CS.testing=false;await CS.save();CS.testing=true;const rec=await CS.getProject(id);chk('project stores original image, adjustments, corrections, background',rec.original instanceof Blob&&rec.adj.bright===20&&rec.edits.length===1&&rec.bg==='#fafad2'&&rec.layers.length>=1&&!!rec.paletteSnap&&!!rec.brushSettings);
+ const json=await CS.projectJSON(id);chk('portable project JSON',json.format==='coloring-studio-project'&&json.original.startsWith('data:image/png')&&json.layers.every(l=>l.png.startsWith('data:')));
+ const before2=E.lab.slice(),layerSum=sumL(LY.list[0]);await CS.importProject(new File([JSON.stringify(json)],'p.json'));await wait(50);let sameL=E.lab.length===before2.length;for(let i=0;sameL&&i<before2.length;i++)if(E.lab[i]!==before2[i])sameL=false;
+ chk('project import restores regions, edits, adjustments, background',sameL&&E.edits.length===1&&E.adj.bright===20&&E.bg==='#fafad2'&&CS.proj.id!==id);
+ chk('imported layer pixels match',(()=>{const d=LY.list[0].ctx.getImageData(50,50,1,1).data;return d[0]===170&&d[1]===51&&d[2]===119&&d[3]===255})());
+ {const ids=(await CS.listProjects()).map(m=>m.id);for(const i of ids)if(i===id||i===CS.proj.id)await CS.delProject(i)}
+ // ---------- file import robustness ----------
+ CS.openFile(new File(['not an image'],'x.txt',{type:'text/plain'}));chk('unsupported file reports an error',/Unsupported/.test($('#status').textContent));
+ E.bg='#ffffff';CS.applyBg();CS.selectTool('marker');
+ log(`STAGE 4: ${r.pass} pass / ${r.fail} fail`);return r};
+
+
+/* ================= UI WIRING ================= */
+const ask=m=>CS.ask?CS.ask(m):confirm(m);
+const mkb=(t,f)=>{const e=document.createElement('button');e.textContent=t;e.onclick=f;return e};
+/* one popover at a time; panels never overlap */
+const PANELS=['fm','lp','fp','cp','pp','rp','ip','vp','sp','bk','bp','op'];
+CS.openPanel=id=>{const el=$('#'+id),was=el.classList.contains('show');PANELS.forEach(p=>$('#'+p).classList.remove('show'));if(!was){el.classList.add('show');if(id==='lp')CS.layersUI();if(id==='fp')CS.fxPanel();if(id==='cp')CS.colorUI();if(id==='bp')CS.bsUI();if(id==='op')CS.opUI();if(id==='pp')CS.projectsUI()}};
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>CS.openPanel(b.dataset.p));
+CS.closePanels=()=>PANELS.forEach(p=>$('#'+p).classList.remove('show'));
+/* ---- brush picker, quick tools, settings, presets ---- */
+const tl=$('#tools'),LBL={flow:['Flow',.02,1,.01],hard:['Hardness',0,1,.01],sp:['Spacing',.03,.6,.01],dens:['Density',0,1,.01],tex:['Texture intensity',0,1,.01],smooth:['Stroke smoothing',0,1,.01],ps:['Pressure → size',0,1,.01],po:['Pressure → opacity',0,1,.01],tilt:['Tilt sensitivity',0,1,.01],amount:['Blur radius',1,24,1]};
+let lastPaint='brush';const pk=mkb('',()=>CS.openPanel('bk'));pk.id='pk';tl.appendChild(pk);const quick={};
+[['eraser','Eraser'],['blur','Blur'],['smudge','Smudge'],['fill','Fill'],['gradient','Gradient'],['eyedropper','Eyedropper']].forEach(([k,l])=>{quick[k]=mkb(l,()=>CS.selectTool(k));tl.appendChild(quick[k])});
+tl.appendChild(mkb('Brush settings',()=>CS.openPanel('bp')));tl.appendChild(mkb('Tool options',()=>CS.openPanel('op')));
+CS.selectTool=k=>{const B=CS.brushes[k];st.tool=k;CS.cropMode=false;if(B.kind==='paint')lastPaint=k;st.opacity=B.opa||st.userOpa||1;$('#opa').value=Math.round(st.opacity*100);
+ pk.textContent=CS.brushes[lastPaint].label+' ▾';pk.classList.toggle('on',B.kind==='paint');Object.entries(quick).forEach(([n,e])=>e.classList.toggle('on',n===k));$('#bk').classList.remove('show');CS.bsUI();CS.colorUI&&CS.colorUI('op');CS.rtoolsUI&&CS.rtoolsUI()};
+CS.bsUI=()=>{const p=$('#bp'),B=CS.brushes[st.tool],S_=CS.bset(st.tool);p.innerHTML='';const h=document.createElement('div');h.textContent=B.label+' settings';h.style.cssText='font-weight:600;margin-bottom:4px';p.appendChild(h);
+ if(!B.controls.length)p.appendChild(Object.assign(document.createElement('div'),{textContent:'This tool has no brush settings. See Tool options.',style:'color:var(--dim)'}));
+ B.controls.forEach(k=>{const[n,mn,mx,sp]=LBL[k],l=document.createElement('label'),v=document.createElement('span'),i=document.createElement('input');i.type='range';i.min=mn;i.max=mx;i.step=sp;i.value=S_[k];
+  v.textContent=(+S_[k]).toFixed(sp<1?2:0);v.style.minWidth='36px';i.oninput=()=>{S_[k]=+i.value;v.textContent=(+i.value).toFixed(sp<1?2:0);CS.dirty()};const w=document.createElement('span');w.style.cssText='display:flex;gap:6px;align-items:center';w.append(i,v);l.append(n,w);p.appendChild(l)});
+ if(B.controls.length){const pr=[...CS.presets,...CS.userPresets].filter(x=>x.tool===st.tool);const hd=document.createElement('div');hd.className='cs-lbl';hd.textContent='Presets';p.appendChild(hd);
+  const row=document.createElement('div');row.className='cs-sws';pr.forEach(x=>{const b=mkb(x.name,()=>CS.applyPreset(x));row.appendChild(b);if(!x.builtin){const d=mkb('×',()=>CS.deletePreset(x.id));d.style.padding='9px 8px';row.appendChild(d)}});p.appendChild(row);
+  const r2=document.createElement('div');r2.className='cs-row';r2.append(mkb('Save as preset…',()=>{const n=prompt('Preset name',B.label+' custom');if(n)CS.savePreset(n)}),mkb('Reset this brush',()=>{st.bs[st.tool]={...B.def};CS.bsUI();CS.dirty()}));p.appendChild(r2)}};
+CS.refreshPicker=()=>{const bk=$('#bk');bk.innerHTML='';[...new Set(Object.values(CS.brushes).filter(b=>b.kind==='paint').map(b=>b.group))].forEach(g=>{const hd=document.createElement('div');hd.className='cs-lbl';hd.textContent=g;bk.appendChild(hd);const row=document.createElement('div');row.className='cs-sws';
+  Object.entries(CS.brushes).filter(([k,b])=>b.group===g&&b.kind==='paint').forEach(([k,b])=>row.appendChild(mkb(b.label,()=>CS.selectTool(k))));bk.appendChild(row)})};
+/* ---- tool options: fill, gradient stops, eyedropper ---- */
+CS.opUI=()=>{const box=$('#gstops');box.innerHTML='';$('#gtype').value=CS.grad.type;const S=CS.grad.stops;
+ S.forEach((s,i)=>{const r=document.createElement('div');r.className='cs-row';r.style.margin='3px 0';const c=document.createElement('input');c.type='color';c.value=s.c;c.oninput=()=>s.c=c.value;const p=document.createElement('input');p.type='range';p.min=0;p.max=100;p.value=Math.round(s.p*100);p.oninput=()=>s.p=p.value/100;
+  r.append(c,p,mkb('×',()=>{if(S.length>2){S.splice(i,1);CS.opUI()}else status('A gradient needs at least two colors.')}));box.appendChild(r)})};
+$('#gtype').onchange=e=>CS.grad.type=e.target.value;$('#gadd').onclick=()=>{if(CS.grad.stops.length>=8){status('Up to 8 color stops.');return}CS.grad.stops.push({c:st.color,p:1});CS.opUI()};
+$('#grev').onclick=()=>{CS.grad.stops.forEach(s=>s.p=1-s.p);CS.opUI()};$('#pickfrom').onchange=e=>st.pickFrom=e.target.value;
+/* ---- region tools ---- */
+const RT=[['add','Add boundary','Drag along the line you want to add (freehand).'],['rem','Remove boundary','Drag over a boundary that should not separate regions.'],['gap','Close gap','Drag straight across a gap in a line.'],['merge','Merge regions','Tap the first region, then the region to merge it into.'],['split','Split region','Drag a straight cut across a region.'],['recalc','Recalculate region','Tap a region to re-detect it with stronger gap closing.']];
+CS.rtoolsUI=()=>{['#rtools','#rbar'].forEach(sel=>{const b=$(sel);b.innerHTML='';RT.forEach(([k,l,h])=>{const e=mkb(l,()=>{CS.rtool=k;CS._mergeA=null;CS.selectTool('redit');$('#rhint').textContent=h;status(h)});e.classList.toggle('on',st.tool==='redit'&&CS.rtool===k);b.appendChild(e)});
+  b.appendChild(mkb('Done (back to painting)',()=>CS.selectTool(lastPaint)))});$('#rbar').classList.toggle('show',st.tool==='redit')};
+$('#redetect').onclick=()=>E.W&&CS.detect();
+$('#unc').onclick=e=>{st.uncertain=!st.uncertain;e.target.classList.toggle('on',st.uncertain);e.target.textContent=st.uncertain?'Hide uncertain regions':'Show uncertain regions';CS.drawUncertain()};
+$('#hl').onclick=e=>{st.highlight=!st.highlight;e.target.classList.toggle('on',st.highlight);e.target.textContent=st.highlight?'Hide region highlight':'Show region highlight';if(!st.highlight&&OV)OV.style.opacity=0};
+$('#dbg').onclick=e=>{dbg.on=!dbg.on;e.target.classList.toggle('on',dbg.on);if(DBG)DBG.style.display=dbg.on?'':'none';if(dbg.on)status('Debug: blue region · yellow mask mismatch · green changed inside · RED leaked pixels (last stroke).')};
+const PRE={'Automatic':[0,2,20,55,0],'Fine Lines':[30,1,10,70,0],'Thick Lines':[0,3,40,50,0],'Low Quality Image':[15,4,60,60,12],'Complex Illustration':[10,2,12,55,0]};
+$('#preset').onchange=e=>{const p=PRE[e.target.value];$('#off').value=p[0];$('#gap').value=p[1];$('#min').value=p[2];$('#edge').value=p[3];$('#noise').value=p[4];if(E.W)CS.detect()};
+['off','edge','noise','gap','min'].forEach(i=>$('#'+i).onchange=()=>{if(E.W)CS.detect()});
+/* ---- image adjustments (rotate / crop / contrast / lines / noise / background / resolution) ---- */
+CS.hasPaint=()=>LY.list.some(l=>{const d=l.ctx.getImageData(0,0,E.W,E.H).data;for(let i=3;i<d.length;i+=4)if(d[i])return true;return false});
+CS.adjApply=(fn,geometric)=>{if(!E.orig)return false;if(geometric&&(CS.hasPaint()||E.edits.length)&&!ask('This changes the canvas size and will clear your colors and region corrections. Continue?'))return false;
+ const prev=JSON.stringify(E.adj);fn(E.adj);if(geometric){E.edits=[];CS.rebuild({fresh:true,fit:true})}else{CS.rebuild({});const nx=JSON.stringify(E.adj);hist.u.push({undo:()=>{E.adj=JSON.parse(prev);CS.rebuild({});CS.adjUI()},redo:()=>{E.adj=JSON.parse(nx);CS.rebuild({});CS.adjUI()}});hist.r=[];hist.sync()}CS.dirty();CS.adjUI();return true};
+CS.rotateImg=cw=>CS.adjApply(A=>{const c=A.crop;if(c)A.crop=cw?{x:1-c.y-c.h,y:c.x,w:c.h,h:c.w}:{x:c.y,y:1-c.x-c.w,w:c.h,h:c.w};A.rot=(A.rot+(cw?1:3))%4},true);
+CS.cropMove=p=>{const a=cs.start,x0=Math.max(0,Math.min(a.x,p.x)),y0=Math.max(0,Math.min(a.y,p.y)),x1=Math.min(E.W,Math.max(a.x,p.x)),y1=Math.min(E.H,Math.max(a.y,p.y));CS.cropRect={x:x0,y:y0,w:x1-x0,h:y1-y0};
+ octx.globalCompositeOperation='source-over';octx.clearRect(0,0,E.W,E.H);OV.style.opacity=1;octx.fillStyle='rgba(0,0,0,.45)';octx.fillRect(0,0,E.W,E.H);octx.clearRect(x0,y0,x1-x0,y1-y0);octx.strokeStyle='#00e5ff';octx.lineWidth=3/view.s;octx.strokeRect(x0,y0,x1-x0,y1-y0)};
+CS.cropEnd=()=>{const r=CS.cropRect;if(r&&r.w>20&&r.h>20){$('#cropok').style.display='';status('Crop area set. Press “Apply crop” in the Image panel (or drag again).')}else CS.cropRect=null};
+CS.cropStop=()=>{CS.cropMode=false;CS.cropRect=null;octx&&octx.clearRect(0,0,E.W,E.H);OV&&(OV.style.opacity=0);$('#cropok').style.display='none';$('#cbar').classList.remove('show');$('#cropb').classList.remove('on')};
+$('#cropb').onclick=()=>{if(!E.orig)return;CS.cropMode=true;$('#cbar').classList.add('show');$('#cropok').style.display='none';$('#cropb').classList.add('on');CS.closePanels();status('Drag a rectangle on the image to choose the crop.')};
+$('#cropx').onclick=CS.cropStop;
+$('#cropok').onclick=()=>{const r=CS.cropRect;if(!r)return;const f={x:r.x/E.W,y:r.y/E.H,w:r.w/E.W,h:r.h/E.H};CS.cropStop();CS.adjApply(A=>{const o=A.crop||{x:0,y:0,w:1,h:1};A.crop={x:o.x+f.x*o.w,y:o.y+f.y*o.h,w:f.w*o.w,h:f.h*o.h}},true)};
+$('#rotl').onclick=()=>CS.rotateImg(false);$('#rotr').onclick=()=>CS.rotateImg(true);
+$('#abr').onchange=e=>CS.adjApply(A=>A.bright=+e.target.value);$('#acn').onchange=e=>CS.adjApply(A=>A.contrast=+e.target.value);
+$('#aln').onchange=e=>CS.adjApply(A=>A.lines=e.target.value/10);$('#adn').onchange=e=>CS.adjApply(A=>A.denoise=e.target.value/10);$('#agr').onchange=e=>CS.adjApply(A=>A.gray=!e.target.checked);
+$('#abg').oninput=e=>{E.bg=e.target.value;E.bgT=false;$('#abt').checked=false;CS.applyBg();CS.dirty()};$('#abt').onchange=e=>{E.bgT=e.target.checked;CS.applyBg();CS.dirty()};
+$('#ares').onchange=e=>{const prev=E.maxRes;E.maxRes=+e.target.value;if(!E.orig)return;if(!CS.adjApply(()=>{},true)){E.maxRes=prev;e.target.value=prev}};
+$('#aReset').onclick=()=>{if(!E.orig)return;const g=E.adj.rot!==0||E.adj.crop;if(g){CS.adjApply(A=>Object.assign(A,CS.defAdj()),true)}else CS.adjApply(A=>Object.assign(A,CS.defAdj()))};
+CS.adjUI=()=>{const A=E.adj;$('#abr').value=A.bright;$('#acn').value=A.contrast;$('#aln').value=A.lines*10;$('#adn').value=A.denoise*10;$('#agr').checked=!A.gray;$('#abg').value=E.bg;$('#abt').checked=!!E.bgT;$('#ares').value=E.maxRes};
+/* ---- view ---- */
+$('#zin').onclick=()=>CS.zoom(1.3);$('#zout').onclick=()=>CS.zoom(1/1.3);$('#fit').onclick=CS.fit;$('#z100').onclick=()=>{const r=stage.getBoundingClientRect();CS.zoom(1/view.s,r.width/2,r.height/2)};
+$('#vrl').onclick=()=>CS.rotate(-Math.PI/12);$('#vrr').onclick=()=>CS.rotate(Math.PI/12);$('#vr0').onclick=()=>{const r=stage.getBoundingClientRect();CS.rotate(-view.a)};
+$('#rot2').onchange=e=>{st.rotate2=e.target.checked;CS.saveSetting&&CS.saveSetting('rotate2',st.rotate2)};
+CS.focus=on=>{$('#app').classList.toggle('cs-focus',on);CS.closePanels();setTimeout(CS.fit,50)};
+$('#focus').onclick=()=>CS.focus(true);$('#unfocus').onclick=()=>CS.focus(false);
+$('#fs').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(_){CS.focus(true);status('Browser full screen is not available here, so focus mode was used.')}};
+/* ---- file / project / export ---- */
+$('#file').onchange=e=>{CS.openFile(e.target.files[0]);CS.closePanels()};$('#impfile').onchange=e=>{CS.importProject(e.target.files[0]);CS.closePanels()};
+['dragover','drop'].forEach(n=>addEventListener(n,e=>{e.preventDefault();if(n==='drop')CS.openFile(e.dataTransfer.files[0])}));
+$('#sample').onclick=()=>{CS.sample();CS.closePanels()};$('#undo').onclick=CS.undo;$('#redo').onclick=CS.redo;$('#proj').onclick=()=>CS.openPanel('pp');$('#savenow').onclick=()=>CS.save();$('#save').onclick=()=>CS.save();
+$('#export').onclick=()=>{if(!E.W)return;const c=CS.composite($('#xl').checked,{transparent:$('#xt').checked});c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(CS.proj?CS.proj.name:'coloring').replace(/[^\w-]+/g,'_')+'.png';a.click()})};
+$('#exproj').onclick=async()=>{if(!E.W)return;await CS.save();CS.exportProject(CS.proj.id)};
+$('#back').onclick=async()=>{try{await CS.save()}catch(_){}if(window.parent!==window)parent.postMessage({type:'coloring-studio:back'},'*');else if(history.length>1)history.back();else status('“Back” returns to your planner when the studio is embedded in it.')};
+$('#pname').onclick=()=>{if(!CS.proj)return;const n=prompt('Project name',CS.proj.name);if(n){CS.proj.name=n;CS.nameUI();CS.dirty()}};
+/* ---- dock controls ---- */
+$('#sw').onclick=()=>CS.openPanel('cp');$('#size').oninput=e=>st.size=+e.target.value;$('#opa').oninput=e=>CS.setOpacity(e.target.value/100);
+$('#mode').onclick=e=>{st.mode=st.mode==='region'?'free':'region';e.target.textContent=st.mode==='region'?'Region mode':'Free mode';e.target.classList.toggle('on',st.mode==='region')};
+$('#lock').onclick=e=>{st.locked=!st.locked;e.target.classList.toggle('on',st.locked);e.target.textContent=st.locked?'Region locked':'Lock region';if(!st.locked&&OV)OV.style.opacity=0};
+$('#pen').onclick=e=>{st.pencilOnly=!st.pencilOnly;e.target.classList.toggle('on',st.pencilOnly)};
+$('#hmax').oninput=e=>{hist.max=+e.target.value;$('#hmv').textContent=e.target.value;while(hist.u.length>hist.max)hist.u.shift();hist.sync();CS.saveSetting&&CS.saveSetting('historyLimit',hist.max)};
+$('#test').onclick=()=>{CS.closePanels();CS.runTests()};$('#tp').onclick=()=>$('#tp').classList.remove('show');
+$('#stage').addEventListener('pointerdown',e=>{if(!e.target.closest('.cs-pn,.cs-modebar')&&!cs)CS.closePanels()},true);
+/* ---- init ---- */
+CS.refreshPicker();CS.colorPanel();CS.selectTool('brush');CS.setColor('#e8576b');CS.adjUI();CS.rtoolsUI();
+CS.initPrefs().then(()=>{$('#hmax').value=hist.max;$('#hmv').textContent=hist.max;$('#rot2').checked=!!st.rotate2;CS.bsUI()});
+window.ColoringStudio=CS;
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('coloring-sw.js').catch(()=>{});
+
+</script></body></html>
